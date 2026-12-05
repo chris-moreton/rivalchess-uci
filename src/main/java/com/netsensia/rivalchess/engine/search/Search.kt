@@ -41,15 +41,15 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     var depthZeroMoveScores = IntArray(MAX_LEGAL_MOVES)
 
-    var engineState: SearchState
+    @Volatile var engineState: SearchState
         private set
-    private var quit = false
+    @Volatile private var quit = false
     var nodes = 0
 
     private var millisToThink = 0
     private var nodesToSearch = Int.MAX_VALUE
 
-    @JvmField
+    @Volatile @JvmField
     var abortingSearch = true
     private var searchStartTime: Long = -1
     private var searchTargetEndTime: Long = 0
@@ -100,7 +100,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         iterativeDeepeningDepth = depth
         val newWindow = aspirationSearch(depth, aspirationWindow.low, aspirationWindow.high, 1)
         reorderDepthZeroMoves()
-        if (currentPath.score >= MATE_SCORE_START) {
+        if (!abortingSearch && currentPath.score >= MATE_SCORE_START) {
             val matePath = solveForMate(engineBoard, VALUE_MATE - currentPath.score)
             if (matePath != null) currentPath.setPath(matePath)
         }
@@ -147,7 +147,10 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                     path.score = adjustedMateScore(-path.score)
                 }
 
-                if (abortingSearch) return SearchPath()
+                if (abortingSearch) {
+                    engineBoard.unMakeMove()
+                    return SearchPath()
+                }
 
                 if (newPath.score >= high) {
                     engineBoard.unMakeMove()
@@ -176,6 +179,10 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
         if (abortingSearch) return SearchPath()
 
+        if (numLegalMoves == 0) {
+            abortingSearch = true
+            return bestPath.withScore(if (engineBoard.isCheck(mover)) -VALUE_MATE else 0)
+        }
         abortingSearch = onlyOneMoveAndNotOnFixedTime(numLegalMoves)
 
         engineBoard.boardHashObject.storeHashMove(bestMoveForHash, engineBoard, bestPath.score, hashEntryType, depth)
@@ -259,7 +266,10 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                         it.score = adjustedMateScore(-it.score)
                     }
 
-                if (abortingSearch) return SearchPath()
+                if (abortingSearch) {
+                    engineBoard.unMakeMove()
+                    return SearchPath()
+                }
 
                 // If we used LMR and it didn't fail low, research
                 val newPath = if (lmr > 0 && firstPath.score > localLow)
@@ -267,7 +277,10 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                         it.score = adjustedMateScore(-it.score)
                     } else firstPath
 
-                if (abortingSearch) return SearchPath()
+                if (abortingSearch) {
+                    engineBoard.unMakeMove()
+                    return SearchPath()
+                }
 
                 if (newPath.score >= localHigh) {
                     updateHistoryMoves(engineBoard.mover.opponent(), move, depthRemaining, true)
@@ -587,9 +600,11 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     val mover: Colour
         inline get() = engineBoard.mover
 
-    fun initSearchVariables() {
+    @Synchronized fun initSearchVariables() {
+        if (engineState != SearchState.REQUESTED) abortingSearch = false
+        currentPath.reset()
+        currentPath.move[0] = 0
         engineState = SearchState.SEARCHING
-        abortingSearch = false
         engineBoard.boardHashObject.incVersion()
         searchStartTime = System.currentTimeMillis()
         searchEndTime = 0
@@ -676,16 +691,21 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     val currentMove: Int
         get() = currentPath.move[0]
 
-    fun startSearch() {
+    @Synchronized fun startSearch() {
+        abortingSearch = false
         engineState = SearchState.REQUESTED
     }
 
-    fun stopSearch() {
+    @Synchronized fun stopSearch() {
         abortingSearch = true
     }
 
     fun setSearchComplete() {
         searchEndTime = System.currentTimeMillis()
+        if (isUciMode) {
+            val move = getFinalMove()
+            printStream.println("bestmove " + if (move == 0) "0000" else getSimpleAlgebraicMoveFromCompactMove(move))
+        }
         engineState = SearchState.COMPLETE
     }
 
@@ -697,7 +717,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         if (currentMove == 0) {
             val board = Board.fromFen(getFen())
             val moves = board.getLegalMoves()
-            return EngineMove(moves.get(0)).compact
+            return moves.firstOrNull()?.let { EngineMove(it).compact } ?: 0
         }
         return currentMove
     }
@@ -707,7 +727,6 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
             Thread.yield()
             if (engineState === SearchState.REQUESTED) {
                 go()
-                if (isUciMode) printStream.println("bestmove " + getSimpleAlgebraicMoveFromCompactMove(getFinalMove()))
             }
         }
     }

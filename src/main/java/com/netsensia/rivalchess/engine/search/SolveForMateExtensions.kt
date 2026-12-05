@@ -6,7 +6,6 @@ import com.netsensia.rivalchess.engine.board.*
 
 @kotlin.ExperimentalUnsignedTypes
 fun Search.solveForMate(board: EngineBoard, maxPly: Int): SearchPath? {
-    abortingSearch = false
     for (i in 1..maxPly) {
         if (!abortingSearch) {
             val path = solveForMateSearcher(board, 0, i)
@@ -41,7 +40,10 @@ fun Search.solveForMateSearcher(board: EngineBoard, ply: Int, maxPly: Int): Sear
                 path.score = adjustedMateScore(-path.score)
             }
 
-            if (abortingSearch) return SearchPath()
+            if (abortingSearch) {
+                board.unMakeMove()
+                return SearchPath()
+            }
 
             if (newPath.score > bestPath.score) {
                 bestPath.setPath(move, newPath)

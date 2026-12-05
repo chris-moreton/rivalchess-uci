@@ -37,7 +37,7 @@ fun getSimpleAlgebraicMoveFromCompactMove(compactMove: Int): String {
     val from = compactMove shr 16 and 63
     val to = compactMove and 63
     val move = getMoveRefFromCompactMove(compactMove)
-    val pp = if (move.promotedPiece == SquareOccupant.NONE) "" else move.promotedPiece.toChar().toString().trim { it <= ' ' }
+    val pp = if (move.promotedPiece == SquareOccupant.NONE) "" else move.promotedPiece.toChar().lowercaseChar().toString()
     return getSimpleAlgebraicFromBitRef(from) + getSimpleAlgebraicFromBitRef(to) + pp
 }
 
