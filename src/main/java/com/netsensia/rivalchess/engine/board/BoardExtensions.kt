@@ -1,5 +1,7 @@
 package com.netsensia.rivalchess.engine.board
 
+import com.netsensia.rivalchess.bitboards.DARK_SQUARES
+import com.netsensia.rivalchess.bitboards.LIGHT_SQUARES
 import com.netsensia.rivalchess.bitboards.util.popCount
 import com.netsensia.rivalchess.bitboards.util.squareList
 import com.netsensia.rivalchess.consts.*
@@ -13,6 +15,16 @@ import com.netsensia.rivalchess.model.Piece
 fun EngineBoard.onlyKingsRemain() =
     exactlyOneBitSet(this.engineBitboards.pieceBitboards[BITBOARD_ENEMY]) &&
             exactlyOneBitSet(this.engineBitboards.pieceBitboards[BITBOARD_FRIENDLY])
+
+@kotlin.ExperimentalUnsignedTypes
+fun EngineBoard.hasInsufficientMaterial(): Boolean {
+    if ((getBitboard(BITBOARD_WP) or getBitboard(BITBOARD_BP) or getBitboard(BITBOARD_WR) or
+            getBitboard(BITBOARD_BR) or getBitboard(BITBOARD_WQ) or getBitboard(BITBOARD_BQ)) != 0L) return false
+    val bishops = getBitboard(BITBOARD_WB) or getBitboard(BITBOARD_BB)
+    val knights = getBitboard(BITBOARD_WN) or getBitboard(BITBOARD_BN)
+    if (knights != 0L) return bishops == 0L && knights.countOneBits() == 1
+    return bishops and LIGHT_SQUARES == 0L || bishops and DARK_SQUARES == 0L
+}
 
 @kotlin.ExperimentalUnsignedTypes
 fun EngineBoard.isSquareEmpty(bitRef: Int) = engineBitboards.pieceBitboards[BITBOARD_ALL] and (1L shl bitRef) == 0L

@@ -29,8 +29,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     val staticExchangeEvaluator: StaticExchangeEvaluator = StaticExchangeEvaluator()
 
     val moveOrderStatus = arrayOfNulls<MoveOrder>(MAX_TREE_DEPTH)
-    private val drawnPositionsAtRoot: MutableList<MutableList<Long>>
-    private val drawnPositionsAtRootCount = mutableListOf(0, 0)
+    private var rootMove = 0
     val mateKiller = IntArray(MAX_TREE_DEPTH)
     val killerMoves: Array<IntArray>
     val historyMovesSuccess = Array(2) { Array(64) { IntArray(64) } }
@@ -74,9 +73,6 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     constructor(board: Board) : this(System.out, board)
 
     init {
-        drawnPositionsAtRoot = ArrayList()
-        drawnPositionsAtRoot.add(ArrayList())
-        drawnPositionsAtRoot.add(ArrayList())
         this.printStream = printStream
         currentPath = SearchPath()
         engineState = SearchState.READY
@@ -147,7 +143,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
                 val isCheck = engineBoard.isCheck(mover)
                 val extensions = checkExtension(isCheck)
-                val newPath = pathForDepthZeroMove(move, useScoutSearch, depth, myLow, high, extensions, isCheck).also { path ->
+                val newPath = scoutSearch(useScoutSearch, depth, 1, myLow, high, extensions, isCheck).also { path ->
                     path.score = adjustedMateScore(-path.score)
                 }
 
@@ -200,7 +196,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         if (abortIfTimeIsUp()) return SearchPath()
         val searchPathPly = searchPath[ply].reset()
 
-        if (isDraw()) return searchPathPly.withScore(0)
+        if (isDraw()) return searchPathPly.withScore(drawScore(isCheck))
 
         val depthRemaining = depth + extensions / FRACTIONAL_EXTENSION_FULL
 
@@ -330,7 +326,10 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     private fun wasCapture() = engineBoard.moveHistory[engineBoard.numMovesMade - 1]!!.capturePiece != BITBOARD_NONE
 
-    private fun isDraw() = engineBoard.previousOccurrencesOfThisPosition() == 2 || engineBoard.halfMoveCount >= 100 || engineBoard.onlyKingsRemain()
+    private fun isDraw() = engineBoard.halfMoveCount >= 100 || engineBoard.hasInsufficientMaterial() || engineBoard.isSearchRepetition(rootMove)
+
+    private fun drawScore(isCheck: Boolean) =
+        if (isCheck && engineBoard.isGameOver()) -VALUE_MATE else 0
 
     private fun onlyOneMoveAndNotOnFixedTime(numLegalMoves: Int) = numLegalMoves == 1 && millisToThink < MAX_SEARCH_MILLIS
 
@@ -359,10 +358,6 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         } else {
             search(depth - 1, ply, -high, -low, newExtensions, isCheck)
         }
-
-    private fun pathForDepthZeroMove(move: Int, scoutSearch: Boolean, depth: Int, low: Int, high: Int, extensions: Int, isCheck: Boolean) =
-        if (isDrawnAtRoot()) SearchPath().withScore(0).withPath(move) else
-            scoutSearch(scoutSearch, depth, 1, low, high, extensions, isCheck)
 
     private fun highRankingMove(hashMove: Int, depthRemaining: Int, depth: Int, ply: Int, low: Int, high: Int, extensions: Int, isCheck: Boolean): Int {
         if (hashMove == 0 && USE_INTERNAL_ITERATIVE_DEEPENING && depthRemaining >= IID_MIN_DEPTH) {
@@ -479,23 +474,6 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     fun determineDrawnPositionsAndGenerateDepthZeroMoves() {
         orderedMoves[0] = engineBoard.moveGenerator().generateLegalMoves().moves
-        moveSequence(orderedMoves[0]).forEach {
-            if (engineBoard.makeMove(it)) {
-                val plyDraw = booleanArrayOf(false, false)
-
-                if (engineBoard.previousOccurrencesOfThisPosition() == 2) plyDraw[0] = true
-
-                moveSequence(engineBoard.moveGenerator().generateLegalMoves().moves).forEach {
-                    if (engineBoard.makeMove(moveNoScore(it))) {
-                        if (engineBoard.previousOccurrencesOfThisPosition() == 2) plyDraw[1] = true
-                        engineBoard.unMakeMove()
-                    }
-                }
-                for (i in 0..1)
-                    if (plyDraw[i]) drawnPositionsAtRoot[i].add(engineBoard.boardHashObject.trackedHashValue)
-                engineBoard.unMakeMove()
-            }
-        }
         scoreFullWidthMoves(0)
     }
 
@@ -533,6 +511,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         nodes ++
 
         searchPath[ply].height = 0
+        if (quiescePly > 0 && isDraw()) return searchPath[ply].withScore(drawScore(isCheck))
         // if evaluate doesn't look like it will reach low, then it will stop calculating early and return
         // am incomplete value. Doesn't matter, because the score will become 'low' in a moment
         searchPath[ply].score = if (isCheck) low else evaluate(engineBoard)
@@ -605,6 +584,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         lastInfoMillis = 0L
         currentPath.reset()
         currentPath.move[0] = 0
+        rootMove = engineBoard.numMovesMade
         engineState = SearchState.SEARCHING
         engineBoard.boardHashObject.incVersion()
         searchStartTime = System.currentTimeMillis()
@@ -678,18 +658,6 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
             val timePassed = searchDuration
             return if (timePassed == 0L) 0 else (nodes.toDouble() / timePassed.toDouble() * 1000.0).toInt()
         }
-
-    private fun isDrawnAtRoot(): Boolean {
-        val boardHash = engineBoard.boardHashObject
-        var i = 0
-        while (i < drawnPositionsAtRootCount[0]) {
-            if (drawnPositionsAtRoot[0][i] == boardHash.trackedHashValue) {
-                return true
-            }
-            i++
-        }
-        return false
-    }
 
     val currentMove: Int
         get() = currentPath.move[0]

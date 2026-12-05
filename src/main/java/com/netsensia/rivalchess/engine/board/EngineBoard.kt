@@ -146,15 +146,53 @@ class EngineBoard @JvmOverloads constructor(board: Board = getBoardModel(FEN_STA
 
     fun getBitboard(bitboardType: Int) = engineBitboards.pieceBitboards[bitboardType]
 
-    fun previousOccurrencesOfThisPosition(): Int {
-        val boardHashCode = boardHashObject.trackedHashValue
-        var occurrences = 0
+    fun previousOccurrencesOfThisPosition(): Int = previousOccurrences(Int.MAX_VALUE)
+
+    fun isSearchRepetition(rootMove: Int): Boolean =
+        nullMovesMade == 0 && previousOccurrences(rootMove) >= 2
+
+    private fun previousOccurrences(rootMove: Int): Int {
+        val hash = boardHashObject.trackedHashValue
+        var count = 0
         var i = numMovesMade - 2
         while (i >= 0 && i >= numMovesMade - halfMoveCount) {
-            if (moveHistory[i]!!.hashValue == boardHashCode) occurrences++
+            val prior = moveHistory[i]!!
+            if (prior.hashValue == hash && prior.castlePrivileges == castlePrivileges &&
+                sameEnPassantRights(prior.enPassantBitboard)) {
+                if (i >= rootMove) return 2 // One reversible cycle on this search line.
+                count++
+            }
             i -= 2
         }
-        return occurrences
+        return count
+    }
+
+    private fun sameEnPassantRights(previous: Long): Boolean {
+        val current = getBitboard(BITBOARD_ENPASSANTSQUARE)
+        if (current == previous) return true
+        // In the matching diagram only a legal en-passant capture changes the move set.
+        return !hasLegalEnPassant(current) && !hasLegalEnPassant(previous)
+    }
+
+    private fun hasLegalEnPassant(target: Long): Boolean {
+        if (target == 0L) return false
+        val saved = getBitboard(BITBOARD_ENPASSANTSQUARE)
+        val to = target.countTrailingZeroBits()
+        val behind = to + if (mover == Colour.WHITE) -8 else 8
+        val pawns = getBitboard(if (mover == Colour.WHITE) BITBOARD_WP else BITBOARD_BP)
+        engineBitboards.setPieceBitboard(BITBOARD_ENPASSANTSQUARE, target)
+        try {
+            for (from in behind - 1..behind + 1 step 2) {
+                if (from !in 0..63 || kotlin.math.abs(from % 8 - to % 8) != 1) continue
+                if (pawns and (1L shl from) != 0L && makeMove((from shl 16) or to, updateHash = false)) {
+                    unMakeMove(false)
+                    return true
+                }
+            }
+            return false
+        } finally {
+            engineBitboards.setPieceBitboard(BITBOARD_ENPASSANTSQUARE, saved)
+        }
     }
 
     fun boardHashCode() =
