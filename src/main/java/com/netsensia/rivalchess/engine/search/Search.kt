@@ -233,7 +233,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         val canFutilityPrune = canFutilityPrune(depthRemaining, localLow)
         val plyExtensions = checkExtend + threatExtend
 
-        orderedMoves[ply] = engineBoard.moveGenerator().generateLegalMoves().moves
+        engineBoard.moveGenerator(orderedMoves[ply]).generateLegalMoves()
         moveOrderStatus[ply] = MoveOrder.NONE
         var legalMoveCount = 0
 
@@ -485,7 +485,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     }
 
     fun determineDrawnPositionsAndGenerateDepthZeroMoves() {
-        orderedMoves[0] = engineBoard.moveGenerator().generateLegalMoves().moves
+        engineBoard.moveGenerator(orderedMoves[0]).generateLegalMoves()
         scoreFullWidthMoves(0)
     }
 
@@ -581,10 +581,10 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     private fun setOrderedMovesArrayForQuiesce(isCheck: Boolean, ply: Int) {
         if (isCheck) {
-            orderedMoves[ply] = engineBoard.moveGenerator().generateLegalMoves().moves
+            engineBoard.moveGenerator(orderedMoves[ply]).generateLegalMoves()
             scoreFullWidthMoves(ply)
         } else {
-            orderedMoves[ply] = engineBoard.moveGenerator().generateLegalQuiesceMoves().moves
+            engineBoard.moveGenerator(orderedMoves[ply]).generateLegalQuiesceMoves()
             scoreQuiesceMoves(ply)
         }
     }

@@ -6,15 +6,15 @@ import com.netsensia.rivalchess.config.MAX_LEGAL_MOVES
 import com.netsensia.rivalchess.consts.*
 import com.netsensia.rivalchess.model.Colour
 
-class MoveGenerator(
+class MoveGenerator @JvmOverloads constructor(
     private val engineBitboards: EngineBitboards,
     private val mover: Colour,
     private val whiteKingSquare: Int,
     private val blackKingSquare: Int,
-    private val castlePrivileges: Int
+    private val castlePrivileges: Int,
+    var moves: IntArray = IntArray(MAX_LEGAL_MOVES)
 ) {
 
-    var moves = IntArray(MAX_LEGAL_MOVES)
     val bitboards = engineBitboards.pieceBitboards
     var moveCount = 0
     private val allSquaresExceptFriendlyPieces = bitboards[BITBOARD_FRIENDLY].inv()
@@ -105,7 +105,6 @@ class MoveGenerator(
     }
 
     fun generateLegalQuiesceMoves(): MoveGenerator {
-        moves = IntArray(MAX_LEGAL_MOVES)
         moveCount = 0
         
         val kingSquare: Int = (if (mover == Colour.WHITE) whiteKingSquare else blackKingSquare).toInt()

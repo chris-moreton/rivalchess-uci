@@ -86,7 +86,9 @@ class EngineBoard @JvmOverloads constructor(board: Board = getBoardModel(FEN_STA
         return BITBOARD_NONE
     }
 
-    fun moveGenerator() = MoveGenerator(engineBitboards, mover, whiteKingSquareCalculated, blackKingSquareCalculated, castlePrivileges)
+    @JvmOverloads
+    fun moveGenerator(moves: IntArray = IntArray(MAX_LEGAL_MOVES)) =
+        MoveGenerator(engineBitboards, mover, whiteKingSquareCalculated, blackKingSquareCalculated, castlePrivileges, moves)
 
     private fun setEngineBoardVars(board: Board) {
         mover = board.sideToMove
