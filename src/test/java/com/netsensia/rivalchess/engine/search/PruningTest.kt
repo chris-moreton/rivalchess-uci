@@ -18,6 +18,22 @@ class PruningTest {
         initSearchVariables()
     }
 
+    @Test fun improvingNeedsStrictProgressWithTwoComparableRealPlies() {
+        val s = fresh()
+        assertFalse(s.isImproving(0))
+        s.evalAtPly[2] = 30
+        assertFalse(s.isImproving(2))
+        s.evalAtPly[0] = 29
+        assertTrue(s.isImproving(2))
+        s.engineBoard.makeNullMove(1)
+        assertFalse(s.isImproving(2))
+        s.engineBoard.unMakeNullMove(1)
+        s.evalAtPly[0] = 30
+        assertFalse(s.isImproving(2))
+        s.evalAtPly[2] = NO_EVAL
+        assertFalse(s.isImproving(2))
+    }
+
     @Test fun evalBelongsToTheCurrentLineAndSurvivesChildSearches() {
         val s = fresh()
         val eval = evaluate(s.engineBoard)

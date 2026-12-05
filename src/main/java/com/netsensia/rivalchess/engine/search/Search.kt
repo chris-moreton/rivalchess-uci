@@ -349,6 +349,13 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         return searchPathPly
     }
 
+    internal fun isImproving(ply: Int): Boolean {
+        if (ply < 2 || engineBoard.isOnNullMove[ply] || engineBoard.isOnNullMove[ply - 1]) return false
+        val before = evalAtPly[ply - 2]
+        val now = evalAtPly[ply]
+        return before != TranspositionTable.NO_EVAL && now != TranspositionTable.NO_EVAL && now > before
+    }
+
     private fun staticEvaluation(entry: Long): Int {
         val cached = TranspositionTable.evaluation(entry)
         return if (cached != TranspositionTable.NO_EVAL) cached else evaluate(engineBoard, evalAttacks)
