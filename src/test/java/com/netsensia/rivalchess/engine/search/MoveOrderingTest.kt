@@ -10,6 +10,23 @@ import org.junit.Test
 class MoveOrderingTest {
     private fun move(s: String) = getEngineMoveFromSimpleAlgebraic(s).compact
 
+    @Test fun validatedMateHintPrecedesOrdinaryMovesAndCannotRepeat() {
+        val s = Search()
+        val hint = move("a2a3")
+        val hash = move("d2d4")
+        s.mateKiller[1] = hint
+        val picker = FullMovePicker()
+        picker.reset(hash)
+        assertEquals(hash, picker.next(s, 1))
+        assertEquals(hint, picker.next(s, 1))
+        val rest = generateSequence { picker.next(s, 1).takeIf { it != 0 } }.toList()
+        assertEquals(18, rest.size)
+        assertFalse(rest.contains(hint))
+        picker.reset(hint)
+        assertEquals(hint, picker.next(s, 1))
+        assertNotEquals(hint, picker.next(s, 1))
+    }
+
     @Test fun twoPlyContributionSeparatesHistoriesAndDoesNotCrossNull() {
         val s = Search()
         val b = s.engineBoard

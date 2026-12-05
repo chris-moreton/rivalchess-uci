@@ -7,7 +7,7 @@ import com.netsensia.rivalchess.engine.board.MoveGroup
  * membership validates hash and killer hints before search tries makeMove. */
 @OptIn(ExperimentalUnsignedTypes::class)
 internal class FullMovePicker {
-    private enum class Stage { HASH, SCORE_CAPTURES, GOOD, FIRST_KILLER, SECOND_KILLER, COUNTER, SCORE_QUIETS, QUIETS, BAD }
+    private enum class Stage { HASH, MATE_HINT, SCORE_CAPTURES, GOOD, FIRST_KILLER, SECOND_KILLER, COUNTER, SCORE_QUIETS, QUIETS, BAD }
     private var stage = Stage.HASH
     private var hash = 0
     private val captures = ListBuffer(MoveGroup.TACTICAL)
@@ -24,10 +24,18 @@ internal class FullMovePicker {
         while (true) {
             when (stage) {
                 Stage.HASH -> {
-                    stage = Stage.SCORE_CAPTURES
+                    stage = Stage.MATE_HINT
                     if (hash != 0) {
                         val list = if (s.isQuiet(hash)) quiets else captures
                         if (list.generate(s).take(hash)) return hash
+                    }
+                }
+                Stage.MATE_HINT -> {
+                    stage = Stage.SCORE_CAPTURES
+                    val move = s.mateKiller[ply]
+                    if (move > 0) {
+                        val list = if (s.isQuiet(move)) quiets else captures
+                        if (list.generate(s).take(move)) return move
                     }
                 }
                 Stage.SCORE_CAPTURES -> {
