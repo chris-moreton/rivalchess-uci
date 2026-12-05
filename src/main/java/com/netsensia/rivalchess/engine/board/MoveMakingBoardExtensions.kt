@@ -36,7 +36,7 @@ fun EngineBoard.makeMove(compactMove: Int, ignoreCheck: Boolean = false, updateH
     val movePiece = getBitboardTypeOfPieceOnSquare(moveFrom, mover)
     val targetSquarePiece = getBitboardTypeOfPieceOnSquare(moveTo, mover.opponent())
 
-    val moveDetail = MoveDetail()
+    val moveDetail = moveHistory[numMovesMade] ?: MoveDetail().also { moveHistory[numMovesMade] = it }
     moveDetail.capturePiece = targetSquarePiece
     moveDetail.move = compactMove
     moveDetail.hashValue = boardHashObject.trackedHashValue
@@ -44,8 +44,6 @@ fun EngineBoard.makeMove(compactMove: Int, ignoreCheck: Boolean = false, updateH
     moveDetail.enPassantBitboard = engineBitboards.pieceBitboards[BITBOARD_ENPASSANTSQUARE]
     moveDetail.castlePrivileges = castlePrivileges
     moveDetail.movePiece = movePiece
-
-    moveHistory[numMovesMade] = moveDetail
 
     halfMoveCount++
     engineBitboards.setPieceBitboard(BITBOARD_ENPASSANTSQUARE, 0)
