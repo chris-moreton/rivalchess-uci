@@ -117,7 +117,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
         val newLow = if (path.score <= low) low - widenAspiration(attempt) else low
         val newHigh = if (path.score >= high) high + widenAspiration(attempt) else high
-        if (newLow != low || newHigh != high && !abortingSearch) return aspirationSearch(depth, newLow, newHigh, attempt + 1)
+        if (!abortingSearch && (newLow != low || newHigh != high)) return aspirationSearch(depth, newLow, newHigh, attempt + 1)
 
         if (!abortingSearch) currentPath.setPath(path)
         return Window(currentPath.score - ASPIRATION_RADIUS, currentPath.score + ASPIRATION_RADIUS)
