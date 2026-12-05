@@ -171,3 +171,7 @@ private fun EngineBoard.anyLegalMoves(moves: IntArray, moveIndex: Int): Boolean 
 
 @kotlin.ExperimentalUnsignedTypes
 fun EngineBoard.isGameOver() = !anyLegalMoves(moveGenerator().generateLegalMoves().moves, 0)
+
+@kotlin.ExperimentalUnsignedTypes
+internal fun EngineBoard.isGameOver(scratch: IntArray) =
+    !anyLegalMoves(moveGenerator(scratch).generateLegalMoves().moves, 0)

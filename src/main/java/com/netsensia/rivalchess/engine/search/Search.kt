@@ -46,6 +46,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     private val searchedQuiets = Array(MAX_TREE_DEPTH) { IntArray(MAX_LEGAL_MOVES) }
     val orderedMoves: Array<IntArray>
     internal val evalAtPly = IntArray(MAX_TREE_DEPTH) { TranspositionTable.NO_EVAL }
+    private val terminalMoves = IntArray(MAX_LEGAL_MOVES)
     private val searchPath: Array<SearchPath>
 
     var depthZeroMoveScores = IntArray(MAX_LEGAL_MOVES)
@@ -229,6 +230,13 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         var hashFlag = UPPER
         if (depthRemaining <= 0) return finalPath(ply, localLow, localHigh, isCheck, staticEval)
 
+        val scout = selectiveWindow(low, high, isCheck)
+        if (scout && depthRemaining in 1..5 && staticEval in (-MATE_SCORE_START + 1) until MATE_SCORE_START &&
+                (if (mover == Colour.WHITE) engineBoard.whitePieceValues else engineBoard.blackPieceValues) > 0) {
+            val estimate = staticEval - reverseFutilityMargin(depthRemaining, isImproving(ply))
+            if (estimate >= localHigh) return searchPathPly.withScore(unlessStalemate(estimate))
+        }
+
         val highRankingMove = highRankingMove(hashProbeResult.move, depthRemaining, depth, ply, localLow, localHigh, extensions, isCheck)
 
         if (abortingSearch) return SearchPath()
@@ -348,6 +356,8 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         }
         return searchPathPly
     }
+
+    private fun unlessStalemate(score: Int) = if (engineBoard.isGameOver(terminalMoves)) 0 else score
 
     internal fun isImproving(ply: Int): Boolean {
         if (ply < 2 || engineBoard.isOnNullMove[ply] || engineBoard.isOnNullMove[ply - 1]) return false

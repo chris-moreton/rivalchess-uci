@@ -18,6 +18,20 @@ class PruningTest {
         initSearchVariables()
     }
 
+    @Test fun reverseFutilityCutsARealScoutButPreservesTerminalAndPv() {
+        assertEquals(38, reverseFutilityMargin(1, true))
+        assertEquals(152, reverseFutilityMargin(2, false))
+        assertFalse(selectiveWindow(-200, 200, false))
+        assertFalse(selectiveWindow(10, 11, true))
+        assertFalse(selectiveWindow(-9000, -8999, false))
+        val s = fresh()
+        val value = evaluate(s.engineBoard)
+        assertEquals(value - 76, s.search(1, 1, value - 77, value - 76, 0, false).score)
+        assertEquals(1L, s.nodes)
+        val stalemate = fresh("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1")
+        assertEquals(0, stalemate.search(2, 1, -3001, -3000, 0, false).score)
+    }
+
     @Test fun improvingNeedsStrictProgressWithTwoComparableRealPlies() {
         val s = fresh()
         assertFalse(s.isImproving(0))

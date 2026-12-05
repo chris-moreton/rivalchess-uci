@@ -1,0 +1,11 @@
+package com.netsensia.rivalchess.engine.search
+
+import com.netsensia.rivalchess.config.MATE_SCORE_START
+
+internal fun selectiveWindow(alpha: Int, beta: Int, inCheck: Boolean) =
+    !inCheck && alpha > -MATE_SCORE_START && beta < MATE_SCORE_START && beta.toLong() - alpha == 1L
+
+// Rust v1.0.82 uses 113 per ply. Require at least half a ply of margin
+// on this classical evaluator, even on an improving depth-one node.
+internal fun reverseFutilityMargin(depth: Int, improving: Boolean) =
+    (76 * (depth - if (improving) 1 else 0)).coerceAtLeast(38)
