@@ -27,12 +27,12 @@ fun Search.getHighScoreMove(ply: Int, hashMove: Int): Int {
             moveOrderStatus[ply] = MoveOrder.ALL
         }
     }
-    val move = getHighestScoringMoveFromArray(orderedMoves[ply])
+    val move = if (moveOrderStatus[ply] == MoveOrder.ALL) pickRemaining(ply) else getHighestScoringMoveFromArray(orderedMoves[ply])
     return if (move == 0 && moveOrderStatus[ply] === MoveOrder.CAPTURES) {
         // if we had some captures but they are now used up...
         scoreFullWidthMoves(ply)
         moveOrderStatus[ply] = MoveOrder.ALL
-        getHighestScoringMoveFromArray(orderedMoves[ply])
+        pickRemaining(ply)
     } else move
 }
 
@@ -73,7 +73,7 @@ private fun isCapture(board: EngineBoard, move: Int): Boolean {
 @kotlin.ExperimentalUnsignedTypes
 fun Search.scoreLosingCapturesWithWinningHistory(board: EngineBoard, ply: Int, move: Int, toSquare: Int): Int {
     val historyScore = historyScore(board.mover, fromSquare(move), toSquare)
-    return if (historyScore > 5) historyScore else scoreKillerMoves(ply, move)
+    return if (historyScore > 0) 1 else scoreKillerMoves(ply, move)
 }
 
 @kotlin.ExperimentalUnsignedTypes
@@ -87,27 +87,30 @@ fun Search.scoreFullWidthMoves(ply: Int) {
             val toSquare = toSquare(move)
 
             val killerScore = scoreKillerMoves(ply, move)
-            val finalScore =
-                if (killerScore > 0) {
-                    killerScore
-                } else {
-                    val historyScore = historyScore(engineBoard.mover, fromSquare, toSquare)
-                    if (historyScore > 0) {
-                        90 + historyScore
-                    } else {
-                        50 + scorePieceSquareValues(fromSquare, toSquare) / 2
-                    }
-                }
-
-            orderedMoves[ply][i] = move or ((127 - finalScore).coerceAtLeast(0) shl 24)
+            val quietScore = historyScore(engineBoard.mover, fromSquare, toSquare) + scorePieceSquareValues(fromSquare, toSquare)
+            orderingScores[ply][i] = if (killerScore > 0) 100000 + killerScore else quietScore
+            // Root ordering and check evasions still use the packed score path.
+            val packed = if (killerScore > 0) killerScore else (50 + quietScore / 2).coerceIn(1, 104)
+            orderedMoves[ply][i] = move or ((127 - packed) shl 24)
         }
         i++
     }
 }
 
 @kotlin.ExperimentalUnsignedTypes
-private fun Search.hasHistorySuccess(fromSquare: Int, toSquare: Int): Boolean {
-    return historyMovesSuccess[if (engineBoard.mover == Colour.WHITE) 0 else 1][fromSquare][toSquare] > 0
+internal fun Search.pickRemaining(ply: Int): Int {
+    val moves = orderedMoves[ply]
+    var best = -1
+    var i = 0
+    while (moves[i] != 0) {
+        if (moves[i] != -1 && (best < 0 || orderingScores[ply][i] > orderingScores[ply][best] ||
+                    (orderingScores[ply][i] == orderingScores[ply][best] && moveNoScore(moves[i]) < moveNoScore(moves[best])))) best = i
+        ++i
+    }
+    if (best < 0) return 0
+    val move = moveNoScore(moves[best])
+    moves[best] = -1
+    return move
 }
 
 @kotlin.ExperimentalUnsignedTypes
@@ -118,13 +121,11 @@ fun Search.scoreKillerMoves(ply: Int, move: Int): Int {
 }
 
 @kotlin.ExperimentalUnsignedTypes
-fun Search.historyScore(mover: Colour, from: Int, to: Int): Int {
-    val colourIndex = if (mover == Colour.WHITE) 0 else 1
-    val success = historyMovesSuccess[colourIndex][from][to]
-    val total = success + historyMovesFail[colourIndex][from][to]
+fun Search.historyScore(mover: Colour, from: Int, to: Int) =
+    butterfly[if (mover == Colour.WHITE) 0 else 1][from * 64 + to]
 
-    return if (total > 0) ((success.toDouble() / total.toDouble()) * 10).toInt() else 0
-}
+internal fun historyBonus(depth: Int) = (32 * depth * depth).coerceAtMost(2048)
+internal fun gravity(old: Int, bonus: Int) = old + bonus - old * kotlin.math.abs(bonus) / 8192
 
 @kotlin.ExperimentalUnsignedTypes
 fun Search.scoreQuiesceMoves(ply: Int) {

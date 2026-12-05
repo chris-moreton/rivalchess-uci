@@ -34,8 +34,9 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     private var rootMove = 0
     val mateKiller = IntArray(MAX_TREE_DEPTH)
     val killerMoves: Array<IntArray>
-    val historyMovesSuccess = Array(2) { Array(64) { IntArray(64) } }
-    val historyMovesFail = Array(2) { Array(64) { IntArray(64) } }
+    val butterfly = Array(2) { IntArray(64 * 64) }
+    val orderingScores = Array(MAX_TREE_DEPTH) { IntArray(MAX_LEGAL_MOVES) }
+    private val searchedQuiets = Array(MAX_TREE_DEPTH) { IntArray(MAX_LEGAL_MOVES) }
     val orderedMoves: Array<IntArray>
     private val searchPath: Array<SearchPath>
 
@@ -236,6 +237,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         val plyExtensions = checkExtend + threatExtend
 
         engineBoard.moveGenerator(orderedMoves[ply]).generateLegalMoves()
+        var quietCount = 0
         moveOrderStatus[ply] = MoveOrder.NONE
         var legalMoveCount = 0
 
@@ -254,7 +256,6 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
                 if (canFutilityPrune && !moveGivesCheck && !wasCapture() && !wasPawnPush) {
                     engineBoard.unMakeMove()
-                    updateHistoryMoves(engineBoard.mover, move, depthRemaining, false)
                     searchPathPly.score = localLow
                     continue
                 }
@@ -284,8 +285,12 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                 }
 
                 if (newPath.score >= localHigh) {
-                    updateHistoryMoves(engineBoard.mover.opponent(), move, depthRemaining, true)
                     engineBoard.unMakeMove()
+                    if (isQuiet(move)) {
+                        val bonus = historyBonus(depthRemaining)
+                        updateQuietHistory(move, bonus)
+                        for (i in 0 until quietCount) updateQuietHistory(searchedQuiets[ply][i], -bonus)
+                    }
                     engineBoard.boardHashObject.storeHashMove(move, engineBoard, newPath.score, LOWER, depthRemaining, staticEval)
                     updateKillerMoves(engineBoard.getBitboard(BITBOARD_ENEMY), move, ply, newPath)
                     return searchPathPly.withMoveAndScore(move, newPath.score)
@@ -302,7 +307,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                 }
 
                 engineBoard.unMakeMove()
-                updateHistoryMoves(engineBoard.mover, move, depthRemaining, false)
+                if (isQuiet(move)) searchedQuiets[ply][quietCount++] = move
             }
         }
         if (abortingSearch) return SearchPath()
@@ -322,7 +327,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     private fun lateMoveReductions(legalMoveCount: Int, moveGivesCheck: Boolean, extended: Boolean, move: Int) =
         if (moveGivesCheck || extended || legalMoveCount < 4 ||
-                historyScore(engineBoard.mover.opponent(), fromSquare(move), toSquare(move)) > 5) 0 else 1
+                historyScore(engineBoard.mover.opponent(), fromSquare(move), toSquare(move)) > 0) 0 else 1
 
     private fun wasPawnPush(): Boolean {
         val lastMove = engineBoard.moveHistory[engineBoard.numMovesMade - 1]!!
@@ -370,20 +375,13 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         return hashMove
     }
 
-    private fun updateHistoryMoves(mover: Colour, move: Int, depthRemaining: Int, success: Boolean) {
-        val historyMovesArray = if (success) historyMovesSuccess else historyMovesFail
-        val moverIndex = if (mover == Colour.WHITE) 0 else 1
-        val fromSquare = fromSquare(move)
-        val toSquare = toSquare(move)
-        historyMovesArray[moverIndex][fromSquare][toSquare] += depthRemaining
-        if (historyMovesArray[moverIndex][fromSquare][toSquare] > HISTORY_MAX_VALUE) {
-            for (i in 0..1)
-                for (j in 0..63)
-                    for (k in 0..63) {
-                        historyMovesSuccess[i][j][k] /= 2
-                        historyMovesFail[i][j][k] /= 2
-                    }
-        }
+    internal fun isQuiet(move: Int) =
+        move and PROMOTION_PIECE_TOSQUARE_MASK_FULL == 0 && !engineBoard.isCapture(move)
+
+    private fun updateQuietHistory(move: Int, bonus: Int) {
+        val key = fromSquare(move) * 64 + toSquare(move)
+        val row = butterfly[if (mover == Colour.WHITE) 0 else 1]
+        row[key] = gravity(row[key], bonus)
     }
 
     private fun updateCurrentDepthZeroMove(move: Int, arrayIndex: Int) {
@@ -631,12 +629,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     }
 
     private fun setupHistoryMoveTable() {
-        for (i in 0..63) for (j in 0..63) {
-            historyMovesSuccess[0][i][j] = 0
-            historyMovesSuccess[1][i][j] = 0
-            historyMovesFail[0][i][j] = 0
-            historyMovesFail[1][i][j] = 0
-        }
+        for (row in butterfly) row.fill(0)
     }
 
     fun setMillisToThink(millisToThink: Int) {

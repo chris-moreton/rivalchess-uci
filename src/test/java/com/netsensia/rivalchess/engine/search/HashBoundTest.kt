@@ -59,15 +59,18 @@ class HashBoundTest {
     }
 
     @Test fun historyCreditBelongsToTheMovingSide() {
-        for (white in listOf(true, false)) for (cutoff in listOf(true, false)) {
+        for (white in listOf(true, false)) {
             val s = newSearch()
             if (!white) s.setBoard(Board.fromFen(FEN_START_POS.replace(" w ", " b ")))
-            val low = if (cutoff) -9000 else -300
-            s.search(1, 1, low, if (cutoff) low + 1 else 300, 0, false)
-            val entries = if (cutoff) s.historyMovesSuccess else s.historyMovesFail
+            s.search(1, 1, -9000, -8999, 0, false)
             val side = if (white) 0 else 1
-            assertTrue(entries[side].any { row -> row.any { it > 0 } })
-            assertTrue(entries[1-side].all { row -> row.all { it == 0 } })
+            assertTrue(s.butterfly[side].any { it > 0 })
+            assertTrue(s.butterfly[1-side].all { it == 0 })
         }
+        var value = 0
+        repeat(200) { value = gravity(value, historyBonus(8)) }
+        assertTrue(value in 8000..8192)
+        repeat(200) { value = gravity(value, -historyBonus(8)) }
+        assertTrue(value in -8192..-8000)
     }
 }
