@@ -18,6 +18,25 @@ class PruningTest {
         initSearchVariables()
     }
 
+    @Test fun losingCaptureUsesTheOriginalExchangeScoreAtItsOwnDepth() {
+        assertFalse(losingCapture(1, -13))
+        assertTrue(losingCapture(1, -14))
+        assertFalse(losingCapture(5, -325))
+        assertTrue(losingCapture(5, -326))
+        assertFalse(losingCapture(6, -8192))
+        val s = fresh("6k1/8/4p3/3p4/3Q4/8/8/6K1 w - - 0 1")
+        val capture = com.netsensia.rivalchess.util.getEngineMoveFromSimpleAlgebraic("d4d5").compact
+        val expected = s.staticExchangeEvaluator.staticExchangeEvaluation(s.engineBoard, capture)
+        assertTrue(expected < -13)
+        val p = FullMovePicker()
+        p.reset(0)
+        var move = p.next(s, 1)
+        while (move != 0 && move != capture) move = p.next(s, 1)
+        assertEquals(capture, move)
+        assertTrue(p.pickingBadTacticals)
+        assertEquals(expected, p.lastCaptureSee)
+    }
+
     @Test fun quietSeeUsesZeroInitialGainAndChecksLegalityOfTheRecapture() {
         fun after(fen: String, move: String): Int {
             val s = fresh(fen)

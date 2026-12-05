@@ -314,6 +314,15 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                     continue
                 }
 
+                // The picker's exchange value was computed on this move's parent
+                // board. Hash/mate hints and the good-capture band never enter here.
+                if (scout && searchedMoves > 0 && searchPathPly.score > -MATE_SCORE_START &&
+                        picker.pickingBadTacticals && !promotion && !moveGivesCheck && !refutation &&
+                        extensions == updatedExtensions && losingCapture(depthRemaining, picker.lastCaptureSee)) {
+                    engineBoard.unMakeMove()
+                    continue
+                }
+
                 val reduction = if (reducible && !moveGivesCheck && extensions == updatedExtensions)
                     lateReduction(depth, searchedMoves + 1, pv, improving, refutation, !quiet, history) else 0
 

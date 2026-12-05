@@ -21,14 +21,14 @@ internal fun Search.captureIndex(move: Int): Int {
 }
 
 @kotlin.ExperimentalUnsignedTypes
-internal fun Search.tacticalScore(move: Int): Int {
+internal fun Search.tacticalScore(move: Int, see: Int = staticExchangeEvaluator.staticExchangeEvaluation(engineBoard, move)): Int {
     val index = captureIndex(move)
     val victim = if (index >= 0) pieceValue(index % 6) else 0
     val attacker = engineBoard.getBitboardTypeOfPieceOnSquare(fromSquare(move), engineBoard.mover)
     val promotion = promotionPiece(move)
     val gain = if (promotion == BITBOARD_NONE) 0 else pieceValue(promotion) - pieceValue(BITBOARD_WP)
     val history = if (index >= 0) captureHistory[index] else 0
-    val band = if (staticExchangeEvaluator.staticExchangeEvaluation(engineBoard, move) >= 0) 1000000 else -1000000
+    val band = if (see >= 0) 1000000 else -1000000
     return band + 16 * (victim + gain) - pieceValue(attacker) + history
 }
 
