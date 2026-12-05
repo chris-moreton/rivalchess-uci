@@ -17,7 +17,7 @@ fun Search.solveForMate(board: EngineBoard, maxPly: Int): SearchPath? {
 
 @kotlin.ExperimentalUnsignedTypes
 fun Search.solveForMateSearcher(board: EngineBoard, ply: Int, maxPly: Int): SearchPath {
-    nodes ++
+    if (enterNode()) return SearchPath()
     var numMoves = 0
     var numLegalMoves = 0
     val bestPath = SearchPath().withScore(-Int.MAX_VALUE)
@@ -25,8 +25,6 @@ fun Search.solveForMateSearcher(board: EngineBoard, ply: Int, maxPly: Int): Sear
     if (ply == maxPly) return SearchPath().withScore(if (board.isGameOver() && board.isCheck(board.mover)) -VALUE_MATE else 0)
 
     val moves = board.moveGenerator().generateLegalMoves().moves
-
-    abortIfTimeIsUp()
 
     moveSequence(moves).forEach {
         val move = moveNoScore(it)

@@ -49,6 +49,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     @Volatile @JvmField
     var abortingSearch = true
+    internal var nanoTime: () -> Long = System::nanoTime
     private var searchStartTime: Long = -1
     private var searchTargetEndTime: Long = 0
     private var searchEndTime: Long = 0
@@ -121,7 +122,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     }
 
     private fun searchZero(depth: Int, low: Int, high: Int): SearchPath {
-        nodes ++
+        if (enterNode()) return SearchPath()
         var myLow = low
         var numMoves = 0
         var hashEntryType = UPPER
@@ -191,9 +192,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     fun search(depth: Int, ply: Int, low: Int, high: Int, extensions: Int, isCheck: Boolean): SearchPath {
 
-        nodes++
-
-        if (abortIfTimeIsUp()) return SearchPath()
+        if (enterNode()) return SearchPath()
         val searchPathPly = searchPath[ply].reset()
 
         if (isDraw()) return searchPathPly.withScore(drawScore(isCheck))
@@ -434,13 +433,24 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     private fun finalPath(ply: Int, low: Int, high: Int, isCheck: Boolean): SearchPath {
         val bestPath = quiesce(MAX_QUIESCE_DEPTH - 1, ply, 0, low, high, isCheck)
+        if (abortingSearch) return bestPath
         val hashFlag = if (bestPath.score <= low) UPPER else if (bestPath.score >= high) LOWER else EXACT
         engineBoard.boardHashObject.storeHashMove(0, engineBoard, bestPath.score, hashFlag, 0)
         return bestPath
     }
 
     fun abortIfTimeIsUp(): Boolean {
-        if (System.currentTimeMillis() > searchTargetEndTime || nodes >= nodesToSearch) abortingSearch = true
+        if (nodes >= nodesToSearch || nanoTime() - searchTargetEndTime >= 0) abortingSearch = true
+        return abortingSearch
+    }
+
+    // Charge all search kinds to the same budget. Poll the volatile stop flag and node
+    // limit every node, but only read the clock on the first and every 64th node.
+    internal fun enterNode(): Boolean {
+        if (abortingSearch) return true
+        nodes++
+        if (nodes >= nodesToSearch) abortingSearch = true
+        else if (nodes == 1L || nodes and 63L == 0L) abortIfTimeIsUp()
         return abortingSearch
     }
 
@@ -508,7 +518,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     }
 
     private fun quiesce(depth: Int, ply: Int, quiescePly: Int, low: Int, high: Int, isCheck: Boolean): SearchPath {
-        nodes ++
+        if (enterNode()) return SearchPath()
 
         searchPath[ply].height = 0
         if (quiescePly > 0 && isDraw()) return searchPath[ply].withScore(drawScore(isCheck))
@@ -539,6 +549,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                     }
 
                     engineBoard.unMakeMove()
+                    if (abortingSearch) return searchPath[ply]
                     if (newPath.score > searchPath[ply].score) {
                         searchPath[ply].setPath(move, newPath)
                         if (newPath.score >= high) return searchPath[ply]
@@ -587,9 +598,9 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         rootMove = engineBoard.numMovesMade
         engineState = SearchState.SEARCHING
         engineBoard.boardHashObject.incVersion()
-        searchStartTime = System.currentTimeMillis()
+        searchStartTime = nanoTime()
         searchEndTime = 0
-        searchTargetEndTime = searchStartTime + millisToThink - Uci.UCI_TIMER_INTERVAL_MILLIS.value
+        searchTargetEndTime = searchStartTime + (millisToThink - Uci.UCI_TIMER_INTERVAL_MILLIS.value).coerceAtLeast(0) * 1_000_000L
         nodes = 0
         setupMateAndKillerMoveTables()
         setupHistoryMoveTable()
@@ -647,8 +658,8 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         get() {
             return when (engineState) {
                 SearchState.READY -> 0
-                SearchState.SEARCHING -> System.currentTimeMillis() - searchStartTime
-                SearchState.COMPLETE -> searchEndTime - searchStartTime
+                SearchState.SEARCHING -> (nanoTime() - searchStartTime) / 1_000_000L
+                SearchState.COMPLETE -> (searchEndTime - searchStartTime) / 1_000_000L
                 SearchState.REQUESTED -> 0
             }
         }
@@ -672,7 +683,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     }
 
     fun setSearchComplete() {
-        searchEndTime = System.currentTimeMillis()
+        searchEndTime = nanoTime()
         if (isUciMode) UciSearchInfo.publish(this, printStream, true)
         engineState = SearchState.COMPLETE
     }
