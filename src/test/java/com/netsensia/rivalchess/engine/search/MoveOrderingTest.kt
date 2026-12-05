@@ -10,6 +10,31 @@ import org.junit.Test
 class MoveOrderingTest {
     private fun move(s: String) = getEngineMoveFromSimpleAlgebraic(s).compact
 
+    @Test fun counterMoveIsContextualDeduplicatedAndClearedForNewGame() {
+        val s = Search()
+        val board = s.engineBoard
+        val response = move("e7e5")
+        assertTrue(board.makeMove(move("e2e4")))
+        s.recordCounter(1, response)
+        val picker = FullMovePicker()
+        picker.reset(0)
+        assertEquals(response, picker.next(s, 1))
+        picker.reset(response)
+        val sequence = generateSequence { picker.next(s, 1).takeIf { it != 0 } }.toList()
+        assertEquals(1, sequence.count { it == response })
+        board.makeNullMove(2)
+        assertEquals(0, s.counterMove(2))
+        board.unMakeNullMove(2)
+        board.unMakeMove()
+        assertTrue(board.makeMove(move("d2d4")))
+        assertEquals(0, s.counterMove(1))
+        board.unMakeMove()
+        assertTrue(board.makeMove(move("e2e4")))
+        assertEquals(response, s.counterMove(1))
+        s.newGame()
+        assertEquals(0, s.counterMove(1))
+    }
+
     @Test fun splitGenerationAndPickerPreserveAllMovesExactlyOnce() {
         val s = Search()
         val fens = javaClass.getResourceAsStream("/bench.fen")!!.bufferedReader().use { it.readLines() } +

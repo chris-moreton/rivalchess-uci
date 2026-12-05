@@ -35,6 +35,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     val killerMoves: Array<IntArray>
     val butterfly = Array(2) { IntArray(64 * 64) }
     // Attacker (including colour), destination, and the captured piece type.
+    private val counterMoves = IntArray(12 * 64)
     val captureHistory = IntArray(12 * 64 * 6)
     private val searchedCaptures = Array(MAX_TREE_DEPTH) { IntArray(MAX_LEGAL_MOVES) }
     private val searchedQuiets = Array(MAX_TREE_DEPTH) { IntArray(MAX_LEGAL_MOVES) }
@@ -289,6 +290,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                 if (newPath.score >= localHigh) {
                     engineBoard.unMakeMove()
                     if (isQuiet(move)) {
+                        recordCounter(ply, move)
                         val bonus = historyBonus(depthRemaining)
                         updateQuietHistory(move, bonus)
                         for (i in 0 until quietCount) updateQuietHistory(searchedQuiets[ply][i], -bonus)
@@ -392,6 +394,26 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     internal fun isQuiet(move: Int) =
         move and PROMOTION_PIECE_TOSQUARE_MASK_FULL == 0 && !engineBoard.isCapture(move)
+
+    // Null moves change the mover without adding a MoveDetail.
+    internal fun previousContext(ply: Int, distance: Int): Int {
+        if (engineBoard.numMovesMade < distance) return -1
+        for (offset in 0 until distance) {
+            if (ply >= offset && engineBoard.isOnNullMove[ply - offset]) return -1
+        }
+        val prior = engineBoard.moveHistory[engineBoard.numMovesMade - distance] ?: return -1
+        return prior.movePiece * 64 + toSquare(prior.move)
+    }
+
+    internal fun recordCounter(ply: Int, move: Int) {
+        val previous = previousContext(ply, 1)
+        if (previous >= 0) counterMoves[previous] = move
+    }
+
+    internal fun counterMove(ply: Int): Int {
+        val previous = previousContext(ply, 1)
+        return if (previous >= 0) counterMoves[previous] else 0
+    }
 
     private fun updateQuietHistory(move: Int, bonus: Int) {
         val key = fromSquare(move) * 64 + toSquare(move)
@@ -514,6 +536,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     }
 
     fun newGame() {
+        counterMoves.fill(0)
         engineBoard.boardHashObject.clearHash()
     }
 
