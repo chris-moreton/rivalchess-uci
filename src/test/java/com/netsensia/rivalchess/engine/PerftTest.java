@@ -1,7 +1,6 @@
 package com.netsensia.rivalchess.engine;
 
-import static com.netsensia.rivalchess.engine.board.MoveMakingBoardExtensionsKt.makeMove;
-import static com.netsensia.rivalchess.engine.board.MoveMakingBoardExtensionsKt.unMakeMove;
+import com.netsensia.rivalchess.uci.EngineDiagnostics;
 import static org.junit.Assert.assertEquals;
 
 import java.text.NumberFormat;
@@ -19,22 +18,7 @@ public class PerftTest {
     private static final Logger LOGGER = LoggerFactory.getLogger(PerftTest.class);
 
     public static long getPerft(EngineBoard board, int depth) {
-        if (depth == 0) return 1;
-
-        long nodes = 0;
-        int moveNum = 0;
-
-        int[] legalMoves = board.moveGenerator().generateLegalMoves().getMoves();
-
-        while (legalMoves[moveNum] != 0) {
-            if (makeMove(board, legalMoves[moveNum], false, true)) {
-                nodes += getPerft(board, depth - 1);
-                unMakeMove(board, true);
-            }
-            moveNum++;
-        }
-
-        return nodes;
+        return EngineDiagnostics.perft(board, depth);
     }
 
     private void assertPerftScore(String fen, int depth, int expectedScore) throws IllegalFenException {

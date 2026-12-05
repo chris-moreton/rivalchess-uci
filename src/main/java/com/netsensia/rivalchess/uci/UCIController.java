@@ -68,6 +68,11 @@ public class UCIController implements Runnable {
         if (s.trim().length() != 0) {
             String[] parts = s.split(" ");
             if (parts.length > 0) {
+                if (parts[0].equals("bench")) {
+                    waitForSearchToComplete();
+                    EngineDiagnostics.bench(printStream);
+                    return;
+                }
                 handleIfUciCommand(parts);
                 handleIfIsReadyCommand(parts);
                 handleIfUciNewGameCommand(parts);
