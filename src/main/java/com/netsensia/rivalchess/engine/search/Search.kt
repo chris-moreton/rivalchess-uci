@@ -439,7 +439,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     private fun finalPath(ply: Int, low: Int, high: Int, isCheck: Boolean): SearchPath {
         val bestPath = quiesce(MAX_QUIESCE_DEPTH - 1, ply, 0, low, high, isCheck)
-        val hashFlag = if (bestPath.score < low) UPPER else if (bestPath.score > high) LOWER else EXACT
+        val hashFlag = if (bestPath.score <= low) UPPER else if (bestPath.score >= high) LOWER else EXACT
         engineBoard.boardHashObject.storeHashMove(0, engineBoard, bestPath.score, hashFlag, 0)
         return bestPath
     }
