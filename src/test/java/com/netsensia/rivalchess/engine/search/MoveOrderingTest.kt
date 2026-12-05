@@ -10,6 +10,25 @@ import org.junit.Test
 class MoveOrderingTest {
     private fun move(s: String) = getEngineMoveFromSimpleAlgebraic(s).compact
 
+    @Test fun onePlyContinuationRewardsOnlyTheLearnedContext() {
+        val s = Search()
+        val b = s.engineBoard
+        val reply = move("e7e5")
+        assertTrue(b.makeMove(move("e2e4")))
+        s.updateQuietHistory(1, reply, 512)
+        assertEquals(512, s.continuationScore(1, reply))
+        assertEquals(0, s.continuationScore(1, move("e7e6")))
+        s.updateQuietHistory(1, reply, -512)
+        assertTrue(s.continuationScore(1, reply) < 0)
+        b.unMakeMove()
+        assertTrue(b.makeMove(move("d2d4")))
+        assertEquals(0, s.continuationScore(1, reply))
+        b.unMakeMove()
+        assertTrue(b.makeMove(move("e2e4")))
+        s.newGame()
+        assertEquals(0, s.continuationScore(1, reply))
+    }
+
     @Test fun counterMoveIsContextualDeduplicatedAndClearedForNewGame() {
         val s = Search()
         val board = s.engineBoard

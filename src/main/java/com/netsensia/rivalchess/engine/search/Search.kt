@@ -35,6 +35,9 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     val killerMoves: Array<IntArray>
     val butterfly = Array(2) { IntArray(64 * 64) }
     // Attacker (including colour), destination, and the captured piece type.
+    // Current piece colour follows from the previous piece colour and distance.
+    // 768 previous contexts x 384 current moves, two bytes per entry.
+    private val continuations = Array(1) { ShortArray(12 * 64 * 6 * 64) }
     private val counterMoves = IntArray(12 * 64)
     val captureHistory = IntArray(12 * 64 * 6)
     private val searchedCaptures = Array(MAX_TREE_DEPTH) { IntArray(MAX_LEGAL_MOVES) }
@@ -292,8 +295,8 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                     if (isQuiet(move)) {
                         recordCounter(ply, move)
                         val bonus = historyBonus(depthRemaining)
-                        updateQuietHistory(move, bonus)
-                        for (i in 0 until quietCount) updateQuietHistory(searchedQuiets[ply][i], -bonus)
+                        updateQuietHistory(ply, move, bonus)
+                        for (i in 0 until quietCount) updateQuietHistory(ply, searchedQuiets[ply][i], -bonus)
                     }
                     val capture = captureIndex(move)
                     if (capture >= 0) {
@@ -415,7 +418,30 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         return if (previous >= 0) counterMoves[previous] else 0
     }
 
-    private fun updateQuietHistory(move: Int, bonus: Int) {
+    private fun continuationMove(move: Int): Int {
+        val piece = engineBoard.getBitboardTypeOfPieceOnSquare(fromSquare(move), mover)
+        return (piece % 6) * 64 + toSquare(move)
+    }
+
+    internal fun continuationScore(ply: Int, move: Int): Int {
+        val next = continuationMove(move)
+        var score = 0
+        for (i in continuations.indices) {
+            val prior = previousContext(ply, i + 1)
+            if (prior >= 0) score += continuations[i][prior * 384 + next].toInt()
+        }
+        return score
+    }
+
+    internal fun updateQuietHistory(ply: Int, move: Int, bonus: Int) {
+        val next = continuationMove(move)
+        for (i in continuations.indices) {
+            val prior = previousContext(ply, i + 1)
+            if (prior < 0) continue
+            val index = prior * 384 + next
+            val row = continuations[i]
+            row[index] = gravity(row[index].toInt(), bonus).toShort()
+        }
         val key = fromSquare(move) * 64 + toSquare(move)
         val row = butterfly[if (mover == Colour.WHITE) 0 else 1]
         row[key] = gravity(row[key], bonus)
@@ -537,6 +563,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     fun newGame() {
         counterMoves.fill(0)
+        for (table in continuations) table.fill(0)
         engineBoard.boardHashObject.clearHash()
     }
 

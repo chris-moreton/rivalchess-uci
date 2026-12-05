@@ -36,7 +36,7 @@ internal fun Search.tacticalScore(move: Int): Int {
 internal fun Search.quietOrderScore(ply: Int, move: Int): Int {
     val killer = scoreKillerMoves(ply, move)
     return if (killer > 0) 100000 + killer else historyScore(engineBoard.mover, fromSquare(move), toSquare(move)) +
-            scorePieceSquareValues(fromSquare(move), toSquare(move))
+            scorePieceSquareValues(fromSquare(move), toSquare(move)) + continuationScore(ply, move)
 }
 
 @kotlin.ExperimentalUnsignedTypes
