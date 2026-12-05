@@ -1,48 +1,114 @@
 package com.netsensia.rivalchess.uci
 
+import com.netsensia.rivalchess.config.MATE_SCORE_START
+import com.netsensia.rivalchess.config.VALUE_MATE
 import com.netsensia.rivalchess.engine.search.Search
+import com.netsensia.rivalchess.engine.search.SearchPath
 import com.netsensia.rivalchess.engine.type.EngineMove
 import com.netsensia.rivalchess.model.Board
 import com.netsensia.rivalchess.model.util.BoardUtils.getLegalMoves
 import com.netsensia.rivalchess.util.getMoveRefFromCompactMove
 import com.netsensia.rivalchess.util.getSimpleAlgebraicMoveFromCompactMove
 import java.io.PrintStream
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalUnsignedTypes::class)
 internal object UciSearchInfo {
-    // Called by the search owner only, with all moves unmade. Validate on a separate
-    // model board and stop at the first unplayable continuation.
+    private fun legalPv(root: Board, path: SearchPath): List<String> {
+        var board = root
+        val line = mutableListOf<String>()
+        // Several search/TT paths carry just move[0], with height zero.
+        for (i in 0 until path.height.coerceAtLeast(1)) {
+            val compact = path.move[i]
+            if (compact == 0) break
+            val move = getMoveRefFromCompactMove(compact)
+            if (move !in board.getLegalMoves()) break
+            line.add(getSimpleAlgebraicMoveFromCompactMove(compact))
+            if (i + 1 < path.height) board = Board.fromMove(board, move)
+        }
+        return line
+    }
+
+    private fun score(value: Int): String {
+        if (abs(value) <= MATE_SCORE_START) return "cp $value"
+        val distance = (VALUE_MATE - abs(value) + 1) / 2
+        return "mate ${if (value < 0) -distance else distance}"
+    }
+
+    // Symmetric presentation estimate. There is no fitted game-outcome model yet.
+    private fun wdl(value: Int): String {
+        if (abs(value) > MATE_SCORE_START) return if (value > 0) "1000 0 0" else "0 0 1000"
+        fun wins(cp: Int) = (1000 / (1 + StrictMath.exp((100.0 - cp) / 110.0))).roundToInt()
+        val w = wins(value)
+        val l = wins(-value)
+        return "$w ${1000 - w - l} $l"
+    }
+
+    private fun emit(search: Search, out: PrintStream, path: SearchPath, pv: List<String>,
+                     depth: Int, index: Int, bound: String = "", scored: Boolean = true) {
+        val job = search.uciRequest
+        val full = search.engineBoard.boardHashObject.table.hashfull()
+        val fields = StringBuilder("info depth $depth seldepth ${job?.selDepth ?: depth}")
+        if ((job?.variations ?: 1) > 1) fields.append(" multipv $index")
+        if (scored) {
+            fields.append(" score ").append(score(path.score))
+            if (bound.isNotEmpty()) fields.append(' ').append(bound)
+            if (job?.showWdl == true) fields.append(" wdl ").append(wdl(path.score))
+        }
+        fields.append(" time ${search.searchDuration} nodes ${search.nodes} nps ${search.nodesPerSecond} hashfull $full")
+        fields.append(" pv ").append(pv.joinToString(" "))
+        out.println(fields)
+    }
+
+    fun bound(search: Search, out: PrintStream, path: SearchPath, kind: String) {
+        val pv = legalPv(Board.fromFen(search.getFen()), path)
+        if (pv.isNotEmpty()) emit(search, out, path, pv, search.iterativeDeepeningDepth, 1, kind)
+    }
+
+    /** Called by the worker after all root moves have been unmade. */
     fun publish(search: Search, out: PrintStream, final: Boolean) {
-        var board = Board.fromFen(search.getFen())
-        val rootMoves = board.getLegalMoves()
-        val preferred = search.currentMove
-        val pvAvailable = preferred != 0 && getMoveRefFromCompactMove(preferred) in rootMoves
-        val first = when {
-            pvAvailable -> preferred
-            !final -> return
-            rootMoves.isEmpty() -> {
-                out.println("info string no legal moves")
-                out.println("bestmove 0000")
+        val root = Board.fromFen(search.getFen())
+        val job = search.uciRequest
+        if (job != null && job.lines.isNotEmpty()) {
+            val shown = job.lines.take(job.variations)
+            for ((index, path) in shown.withIndex()) {
+                emit(search, out, path, legalPv(root, path), job.completedDepth, index + 1,
+                    scored = job.mate == null || abs(path.score) > MATE_SCORE_START)
+            }
+            if (final) best(out, legalPv(root, search.currentPath), job.suggestPonder)
+            return
+        }
+        var pv = legalPv(root, search.currentPath)
+        var scored = pv.isNotEmpty()
+        if (pv.isEmpty() || job?.moves?.contains(search.currentMove) == false) {
+            if (!final) return
+            val fallback = root.getLegalMoves().asSequence().map { EngineMove(it).compact }
+                .firstOrNull { job?.moves?.contains(it) != false }
+            if (fallback == null) {
+                out.println("bestmove (none)")
                 return
             }
-            else -> EngineMove(rootMoves.first()).compact
+            scored = false
+            pv = listOf(getSimpleAlgebraicMoveFromCompactMove(fallback))
         }
-        val bestmove = getSimpleAlgebraicMoveFromCompactMove(first)
-        val pv = StringBuilder(bestmove)
-        if (pvAvailable && search.currentPath.height > 1) {
-            board = Board.fromMove(board, getMoveRefFromCompactMove(first))
-            for (i in 1 until search.currentPath.height) {
-                val compact = search.currentPath.move[i]
-                if (compact == 0) break
-                val move = getMoveRefFromCompactMove(compact)
-                if (move !in board.getLegalMoves()) break
-                pv.append(' ').append(getSimpleAlgebraicMoveFromCompactMove(compact))
-                board = Board.fromMove(board, move)
-            }
+        var depth = search.iterativeDeepeningDepth
+        var path = search.currentPath
+        if (final && search.abortingSearch && job != null) {
+            // The native worker can choose a move in an unfinished iteration. Only attach
+            // an exact score if a completed iteration scored the same move.
+            scored = scored && job.completedMove == search.currentMove
+            depth = job.completedDepth
+            if (scored) path = SearchPath().withScore(job.completedScore)
+        } else if (final && job != null && depth == 0 && search.nodes == 0L) {
+            scored = false // Opening book has no search score.
         }
-        val evaluation = if (pvAvailable) " score ${search.currentScoreHuman}" else ""
-        out.println("info depth ${search.iterativeDeepeningDepth}$evaluation time ${search.searchDuration}" +
-                " nodes ${search.nodes} nps ${search.nodesPerSecond} pv $pv")
-        if (final) out.println("bestmove $bestmove")
+        emit(search, out, path, pv, depth, 1, scored = scored)
+        if (final) best(out, pv, job?.suggestPonder == true)
+    }
+
+    private fun best(out: PrintStream, pv: List<String>, ponder: Boolean) {
+        val suffix = if (ponder && pv.size > 1) " ponder ${pv[1]}" else ""
+        out.println("bestmove ${pv.first()}$suffix")
     }
 }

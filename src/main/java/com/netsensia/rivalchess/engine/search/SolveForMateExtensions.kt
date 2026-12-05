@@ -17,12 +17,18 @@ fun Search.solveForMate(board: EngineBoard, maxPly: Int): SearchPath? {
 
 @kotlin.ExperimentalUnsignedTypes
 fun Search.solveForMateSearcher(board: EngineBoard, ply: Int, maxPly: Int): SearchPath {
+    uciRequest?.let { if (ply > it.selDepth) it.selDepth = ply }
     if (enterNode()) return SearchPath()
     var numMoves = 0
     var numLegalMoves = 0
     val bestPath = SearchPath().withScore(-Int.MAX_VALUE)
 
     if (ply == maxPly) return SearchPath().withScore(if (board.isGameOver() && board.isCheck(board.mover)) -VALUE_MATE else 0)
+
+    if (uciRequest?.mate != null && (board.halfMoveCount >= 100 || board.hasInsufficientMaterial() ||
+            board.isSearchRepetition(board.numMovesMade - ply))) {
+        return SearchPath().withScore(if (board.isGameOver() && board.isCheck(board.mover)) -VALUE_MATE else 0)
+    }
 
     val moves = board.moveGenerator().generateLegalMoves().moves
 
@@ -31,7 +37,7 @@ fun Search.solveForMateSearcher(board: EngineBoard, ply: Int, maxPly: Int): Sear
 
         if (abortingSearch) return SearchPath()
 
-        if (board.makeMove(move)) {
+        if ((ply != 0 || uciRequest?.moves?.contains(move) != false) && board.makeMove(move)) {
             numLegalMoves ++
 
             val newPath = solveForMateSearcher(board, ply + 1, maxPly).also { path ->

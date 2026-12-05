@@ -19,6 +19,7 @@ class UciLimitsTest {
         s.search(0, 1, -500, 500, 0, false)
         assertFalse(s.abortingSearch)
         assertTrue(s.nodes.toLong() > Int.MAX_VALUE.toLong())
+        s.setSearchComplete() // Finish the manually driven search before submitting its successor.
         uci.processUCICommand("go nodes 2")
         s.go()
         uci.processUCICommand("go depth 2")

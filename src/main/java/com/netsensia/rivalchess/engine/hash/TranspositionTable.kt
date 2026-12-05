@@ -16,6 +16,18 @@ class TranspositionTable {
         mask = buckets - 1
     }
 
+    /** Current-generation occupancy in per mille, sampling up to 1,000 entries. */
+    @JvmSynthetic internal fun hashfull(): Int {
+        val n = minOf(1000, capacity)
+        if (n == 0) return 0
+        var occupied = 0
+        for (i in 0 until n) {
+            val entry = slots[i * 2 + 1]
+            if (entry != 0L && (entry ushr 58).toInt() == generation) occupied++
+        }
+        return occupied * 1000 / n
+    }
+
     fun nextGeneration() { generation = (generation + 1) and 63 }
     fun clear() { slots.fill(0L) }
     private fun bucket(key: Long) = (key.toInt() and mask) * 8

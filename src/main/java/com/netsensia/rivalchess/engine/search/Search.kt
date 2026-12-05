@@ -16,7 +16,9 @@ import com.netsensia.rivalchess.engine.type.EngineMove
 import com.netsensia.rivalchess.enums.SearchState
 import com.netsensia.rivalchess.model.Board
 import com.netsensia.rivalchess.model.Colour
+import com.netsensia.rivalchess.uci.UciSearchRequest
 import com.netsensia.rivalchess.uci.UciSearchInfo
+import com.netsensia.rivalchess.util.getSimpleAlgebraicMoveFromCompactMove
 import com.netsensia.rivalchess.model.util.FenUtils.getBoardModel
 import com.netsensia.rivalchess.openings.OpeningLibrary
 import java.io.PrintStream
@@ -89,6 +91,12 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     var currentDepthZeroMoveNumber = 0
     var currentPath: SearchPath
     var isUciMode = false
+    @get:JvmSynthetic @set:JvmSynthetic internal var uciRequest: UciSearchRequest? = null
+    @JvmSynthetic internal fun uciPonderHit() = workerLock.withLock {
+        if (isSearching) uciRequest?.hit(nanoTime())
+        stateChanged.signalAll()
+    }
+
 
     val engineBoard = EngineBoard(board, initialHashMB)
 
@@ -113,12 +121,26 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     fun go() {
         initSearchVariables()
-        if (limitStrength) {
+        val request = uciRequest
+        if (request?.mate != null) {
+            if (limitStrength) activeNodeLimit = minOf(activeNodeLimit,
+                (strengthOverride ?: StrengthParameters.forElo(strengthElo)).nodes.toLong())
+            analyseRoot(request, request.mate)
+            setSearchComplete()
+            return
+        }
+        if (limitStrength && request?.analysis != true) {
             val level = strengthOverride ?: StrengthParameters.forElo(strengthElo)
             activeNodeLimit = minOf(activeNodeLimit, level.nodes.toLong())
             searchUsesClock = false
-            limitedRootSearch(level, strengthSeed)
+            if (request != null && request.variations > 1) analyseRoot(request, null, level)
+            else limitedRootSearch(level, strengthSeed)
             waitForPresentation(strengthDelayMillis)
+            setSearchComplete()
+            return
+        }
+        if (request != null && request.variations > 1) {
+            analyseRoot(request)
             setSearchComplete()
             return
         }
@@ -199,6 +221,60 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         val choice = chooseRoot(ranked, level, seed, engineBoard.boardHashObject.key(engineBoard))
         currentPath.withMoveAndScore(choice.move, choice.score)
         iterativeDeepeningDepth = completedDepth
+        uciRequest?.let {
+            it.completedDepth = completedDepth
+            it.completedMove = choice.move
+            it.completedScore = choice.score
+        }
+    }
+
+    /** Rank comparable full-window root children. Publish only whole iterations; stop cannot
+     * mix a partially searched depth with results from the preceding iteration. */
+    private fun analyseRoot(job: UciSearchRequest, mateMoves: Int? = null, level: StrengthParameters? = null) {
+        iterativeDeepeningDepth = 0
+        if (!engineBoard.isCheck(mover)) evalAtPly[0] = staticEvaluation(engineBoard.boardHashObject.probe(engineBoard))
+        determineDrawnPositionsAndGenerateDepthZeroMoves()
+        var moves = moveSequence(orderedMoves[0]).map { moveNoScore(it) }.toList()
+        val lastDepth = minOf(finalDepthToSearch, mateMoves?.let { it * 2 - 1 } ?: finalDepthToSearch)
+        for (depth in 1..lastDepth step (if (mateMoves == null) 1 else 2)) {
+            iterativeDeepeningDepth = depth
+            val paths = mutableListOf<SearchPath>()
+            for (move in moves) {
+                if (abortingSearch) break
+                if (!engineBoard.makeMove(move)) continue
+                try {
+                    if (currentPath.move[0] == 0) currentPath.withPath(move).withScore(0)
+                    updateCurrentDepthZeroMove(move, paths.size + 1)
+                    val checked = engineBoard.isCheck(mover)
+                    val child = if (mateMoves != null) solveForMateSearcher(engineBoard, 1, depth) else
+                        search(depth - 1, 1, -VALUE_MATE, VALUE_MATE, checkExtension(checked), checked)
+                    if (abortingSearch) break
+                    val pv = SearchPath()
+                    pv.setPath(move, child)
+                    pv.score = adjustedMateScore(-child.score)
+                    paths.add(pv)
+                } finally {
+                    engineBoard.unMakeMove()
+                }
+            }
+            if (abortingSearch || paths.isEmpty()) break
+            val ranked = paths.sortedWith(compareByDescending<SearchPath> { it.score }.thenBy { it.move[0] })
+            job.lines = ranked
+            job.completedDepth = depth
+            val choice = if (level == null) ranked.first() else {
+                val picked = chooseRoot(ranked.map { ScoredRoot(it.move[0], it.score) }, level, strengthSeed,
+                    engineBoard.boardHashObject.key(engineBoard))
+                ranked.first { it.move[0] == picked.move }
+            }
+            currentPath.setPath(choice)
+            if (searchDuration - lastInfoMillis >= Uci.UCI_TIMER_INTERVAL_MILLIS.value) {
+                UciSearchInfo.publish(this, printStream, false)
+                lastInfoMillis = searchDuration
+            }
+            if (ranked.first().score > MATE_SCORE_START) break
+            moves = ranked.map { it.move[0] }
+        }
+        iterativeDeepeningDepth = job.completedDepth
     }
 
     private fun waitForPresentation(millis: Int) {
@@ -213,6 +289,11 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     private fun iterativeDeepening(depth: Int, aspirationWindow: Window) {
         iterativeDeepeningDepth = depth
         val newWindow = aspirationSearch(depth, aspirationWindow.low, aspirationWindow.high, 1)
+        if (!abortingSearch) uciRequest?.let {
+            it.completedDepth = depth
+            it.completedMove = currentMove
+            it.completedScore = currentPath.score
+        }
         reorderDepthZeroMoves()
         if (isUciMode && !abortingSearch && searchDuration - lastInfoMillis >= Uci.UCI_TIMER_INTERVAL_MILLIS.value) {
             UciSearchInfo.publish(this, printStream, false)
@@ -231,7 +312,10 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
         val newLow = if (path.score <= low) low - widenAspiration(attempt) else low
         val newHigh = if (path.score >= high) high + widenAspiration(attempt) else high
-        if (!abortingSearch && (newLow != low || newHigh != high)) return aspirationSearch(depth, newLow, newHigh, attempt + 1)
+        if (!abortingSearch && (newLow != low || newHigh != high)) {
+            if (isUciMode) UciSearchInfo.bound(this, printStream, path, if (newLow != low) "upperbound" else "lowerbound")
+            return aspirationSearch(depth, newLow, newHigh, attempt + 1)
+        }
 
         if (!abortingSearch) currentPath.setPath(path)
         return Window(currentPath.score - ASPIRATION_RADIUS, currentPath.score + ASPIRATION_RADIUS)
@@ -272,7 +356,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
                 if (newPath.score >= high) {
                     engineBoard.unMakeMove()
-                    engineBoard.boardHashObject.storeHashMove(move, engineBoard, newPath.score, LOWER, depth)
+                    if (uciRequest?.moves == null) engineBoard.boardHashObject.storeHashMove(move, engineBoard, newPath.score, LOWER, depth)
                     depthZeroMoveScores[numMoves] = newPath.score
                     return bestPath.withMoveAndScore(move, newPath.score)
                 }
@@ -301,14 +385,21 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
             abortingSearch = true
             return bestPath.withScore(if (engineBoard.isCheck(mover)) -VALUE_MATE else 0)
         }
-        abortingSearch = onlyOneMoveAndNotOnFixedTime(numLegalMoves)
+        abortingSearch = onlyOneMoveAndNotOnFixedTime(numLegalMoves) && uciRequest?.moves == null
+        if (abortingSearch && hashEntryType == EXACT) uciRequest?.let {
+            // The forced-move shortcut finished the only root child within the window.
+            it.completedMove = bestMoveForHash
+            it.completedDepth = depth
+            it.completedScore = bestPath.score
+        }
 
-        engineBoard.boardHashObject.storeHashMove(bestMoveForHash, engineBoard, bestPath.score, hashEntryType, depth)
+        if (uciRequest?.moves == null) engineBoard.boardHashObject.storeHashMove(bestMoveForHash, engineBoard, bestPath.score, hashEntryType, depth)
         return bestPath
     }
 
     fun search(depth: Int, ply: Int, low: Int, high: Int, extensions: Int, isCheck: Boolean): SearchPath {
 
+        uciRequest?.let { if (ply > it.selDepth) it.selDepth = ply }
         if (enterNode()) return SearchPath()
         val searchPathPly = searchPath[ply].reset()
 
@@ -651,7 +742,18 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     }
 
     fun abortIfTimeIsUp(): Boolean {
-        if (nodes >= activeNodeLimit || (searchUsesClock && nanoTime() - searchTargetEndTime >= 0)) abortingSearch = true
+        val job = uciRequest
+        if (job == null) {
+            if (nodes >= activeNodeLimit || (searchUsesClock && nanoTime() - searchTargetEndTime >= 0)) abortingSearch = true
+        } else {
+            val now = nanoTime()
+            if (nodes >= activeNodeLimit || (searchUsesClock && job.expired(now))) abortingSearch = true
+            if (now - job.nextProgress >= 0 && currentDepthZeroMoveNumber > 0) {
+                printStream.println("info depth $iterativeDeepeningDepth currmove " +
+                    getSimpleAlgebraicMoveFromCompactMove(currentDepthZeroMove) + " currmovenumber $currentDepthZeroMoveNumber")
+                job.nextProgress = now + 1_000_000_000L
+            }
+        }
         return abortingSearch
     }
 
@@ -695,11 +797,20 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     fun determineDrawnPositionsAndGenerateDepthZeroMoves() {
         engineBoard.moveGenerator(orderedMoves[0]).generateLegalMoves()
+        uciRequest?.moves?.let { allowed ->
+            val moves = orderedMoves[0]
+            var count = 0
+            for (packed in moves) {
+                if (packed == 0) break
+                if (moveNoScore(packed) in allowed) moves[count++] = packed
+            }
+            moves[count] = 0
+        }
         scoreFullWidthMoves(0)
     }
 
     private fun isBookMoveAvailable(): Boolean {
-        if (useOpeningBook) {
+        if (useOpeningBook && uciRequest?.skipBook != true) {
             val libraryMove = OpeningLibrary.getMove(randomSeed, getFen())
             if (libraryMove != null) {
                 currentPath = SearchPath().withPath(EngineMove(libraryMove).compact)
@@ -730,6 +841,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     }
 
     private fun quiesce(depth: Int, ply: Int, quiescePly: Int, low: Int, high: Int, isCheck: Boolean, staticEval: Int = TranspositionTable.NO_EVAL): SearchPath {
+        uciRequest?.let { if (ply > it.selDepth) it.selDepth = ply }
         if (enterNode()) return SearchPath()
 
         searchPath[ply].height = 0
@@ -807,6 +919,10 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         if (engineState != SearchState.REQUESTED) {
             abortingSearch = false
             stopRequested = false
+        }
+        if (uciRequest != null) {
+            currentDepthZeroMoveNumber = 0
+            iterativeDeepeningDepth = 0
         }
         activeNodeLimit = nodesToSearch
         searchUsesClock = true
@@ -910,8 +1026,15 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     fun setSearchComplete() {
         searchEndTime = nanoTime()
-        if (isUciMode) UciSearchInfo.publish(this, printStream, true)
+        if (isUciMode) {
+            workerLock.withLock {
+                while (!stopRequested && !quit && (uciRequest?.pondering == true || uciRequest?.infinite == true))
+                    stateChanged.awaitUninterruptibly()
+            }
+            UciSearchInfo.publish(this, printStream, true)
+        }
         workerLock.withLock {
+            uciRequest = null
             engineState = SearchState.COMPLETE
             stateChanged.signalAll()
         }
