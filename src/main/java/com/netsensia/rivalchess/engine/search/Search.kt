@@ -45,6 +45,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     private val searchedCaptures = Array(MAX_TREE_DEPTH) { IntArray(MAX_LEGAL_MOVES) }
     private val searchedQuiets = Array(MAX_TREE_DEPTH) { IntArray(MAX_LEGAL_MOVES) }
     val orderedMoves: Array<IntArray>
+    internal val evalAtPly = IntArray(MAX_TREE_DEPTH) { TranspositionTable.NO_EVAL }
     private val searchPath: Array<SearchPath>
 
     var depthZeroMoveScores = IntArray(MAX_LEGAL_MOVES)
@@ -98,6 +99,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     fun go() {
         initSearchVariables()
         if (isBookMoveAvailable()) return
+        if (!engineBoard.isCheck(mover)) evalAtPly[0] = staticEvaluation(engineBoard.boardHashObject.probe(engineBoard))
         determineDrawnPositionsAndGenerateDepthZeroMoves()
 
         iterativeDeepening(1, Window(-Int.MAX_VALUE, Int.MAX_VALUE))
@@ -218,10 +220,14 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         var localLow = hashProbeResult.window.low
         val localHigh = hashProbeResult.window.high
 
+        // A checked position has no comparable stand-pat score. The old
+        // shallow futility test still uses its original evaluation in check.
+        val staticEval = if (!isCheck || depthRemaining in 1..3) staticEvaluation(entry) else TranspositionTable.NO_EVAL
+        evalAtPly[ply] = if (isCheck) TranspositionTable.NO_EVAL else staticEval
         val checkExtend = checkExtension(isCheck)
 
         var hashFlag = UPPER
-        if (depthRemaining <= 0) return finalPath(ply, localLow, localHigh, isCheck, entry)
+        if (depthRemaining <= 0) return finalPath(ply, localLow, localHigh, isCheck, staticEval)
 
         val highRankingMove = highRankingMove(hashProbeResult.move, depthRemaining, depth, ply, localLow, localHigh, extensions, isCheck)
 
@@ -241,7 +247,6 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
             }
         }
 
-        val staticEval = if (depthRemaining in 1..3) staticEvaluation(entry) else TranspositionTable.NO_EVAL
         val canFutilityPrune = depthRemaining in 1..3 && staticEval + FUTILITY_MARGIN[depthRemaining - 1] < localLow
         val plyExtensions = checkExtend + threatExtend
 
@@ -483,8 +488,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         return window.low >= window.high
     }
 
-    private fun finalPath(ply: Int, low: Int, high: Int, isCheck: Boolean, entry: Long): SearchPath {
-        val staticEval = if (isCheck) TranspositionTable.NO_EVAL else staticEvaluation(entry)
+    private fun finalPath(ply: Int, low: Int, high: Int, isCheck: Boolean, staticEval: Int): SearchPath {
         val bestPath = quiesce(MAX_QUIESCE_DEPTH - 1, ply, 0, low, high, isCheck, staticEval)
         if (abortingSearch) return bestPath
         val hashFlag = if (bestPath.score <= low) UPPER else if (bestPath.score >= high) LOWER else EXACT
@@ -598,6 +602,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
         val eval = if (isCheck) TranspositionTable.NO_EVAL else if (staticEval != TranspositionTable.NO_EVAL)
             staticEval else staticEvaluation(entry)
+        evalAtPly[ply] = eval
         path.score = if (isCheck) low else eval
         val result = searchQuiescenceMoves(depth, ply, quiescePly, low, high, isCheck)
         if (recursive && !abortingSearch) {
@@ -678,6 +683,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         lastInfoMillis = 0L
         currentPath.reset()
         currentPath.move[0] = 0
+        evalAtPly.fill(TranspositionTable.NO_EVAL)
         rootMove = engineBoard.numMovesMade
         engineState = SearchState.SEARCHING
         engineBoard.boardHashObject.incVersion()
