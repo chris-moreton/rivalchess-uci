@@ -238,7 +238,9 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         moveOrderStatus[ply] = MoveOrder.NONE
         var legalMoveCount = 0
 
-        for (move in highScoreMoveSequence(ply, highRankingMove)) {
+        while (true) {
+            val move = getHighScoreMove(ply, highRankingMove)
+            if (move == 0) break
 
             if (engineBoard.makeMove(move)) {
                 legalMoveCount ++
@@ -334,12 +336,6 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         if (isCheck && engineBoard.isGameOver()) -VALUE_MATE else 0
 
     private fun onlyOneMoveAndNotOnFixedTime(numLegalMoves: Int) = numLegalMoves == 1 && millisToThink < MAX_SEARCH_MILLIS
-
-    private fun highScoreMoveSequence(ply: Int, highRankingMove: Int) = sequence {
-        while (getHighScoreMove(ply, highRankingMove).also { if (it != 0) yield(it) } != 0) {
-            // no body required
-        }
-    }
 
     private fun maxExtensionsForPly(ply: Int) = maxNewExtensionsTreePart[(ply / iterativeDeepeningDepth).coerceAtMost(LAST_EXTENSION_LAYER)]
 
