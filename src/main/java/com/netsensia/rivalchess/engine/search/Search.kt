@@ -308,6 +308,12 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                     continue
                 }
 
+                if (lateQuiet && !refutation && depthRemaining in 1..3 &&
+                        staticExchangeEvaluator.quietSeeAfterMove(engineBoard, toSquare(move)) < -80 * depthRemaining) {
+                    engineBoard.unMakeMove()
+                    continue
+                }
+
                 val reduction = if (reducible && !moveGivesCheck && extensions == updatedExtensions)
                     lateReduction(depth, searchedMoves + 1, pv, improving, refutation, !quiet, history) else 0
 
