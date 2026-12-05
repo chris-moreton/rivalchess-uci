@@ -17,6 +17,7 @@ import com.netsensia.rivalchess.util.ChessBoardConversionKt;
 import org.slf4j.LoggerFactory;
 import org.slf4j.Logger;
 
+import static com.netsensia.rivalchess.config.HashKt.DEFAULT_HASHTABLE_SIZE_MB;
 import static com.netsensia.rivalchess.config.LimitKt.MAX_SEARCH_DEPTH;
 import static com.netsensia.rivalchess.config.LimitKt.MAX_SEARCH_MILLIS;
 import static com.netsensia.rivalchess.consts.GameKt.FEN_START_POS;
@@ -43,7 +44,6 @@ public class UCIController implements Runnable {
         search = engine;
         this.timeMultiple = timeMultiple;
         this.printStream = printStream;
-        EngineMonitor.setPrintStream(this.printStream);
     }
 
     @Override
@@ -52,8 +52,6 @@ public class UCIController implements Runnable {
 
         BufferedReader in = new BufferedReader(new InputStreamReader(System.in));
         String s;
-
-        search.setUseOpeningBook(false);
 
         try {
             while ((s = in.readLine()) != null) {
@@ -283,16 +281,17 @@ public class UCIController implements Runnable {
 
     private void handleIfIsReadyCommand(String[] parts) {
         if (parts[0].equals("isready")) {
-            EngineMonitor.sendUCI("readyok");
+            printStream.println("readyok");
         }
     }
 
     private void handleIfUciCommand(String[] parts) {
         if (parts[0].equals("uci")) {
-            EngineMonitor.sendUCI("id name Rival (build " + BuildInfo.BUILD.getValue() + ")");
-            EngineMonitor.sendUCI("id author Chris Moreton");
-            EngineMonitor.sendUCI("option name Hash type spin default 1 min 1 max 256");
-            EngineMonitor.sendUCI("uciok");
+            printStream.println("id name Rival (build " + BuildInfo.BUILD.getValue() + ")");
+            printStream.println("id author Chris Moreton");
+            printStream.println("option name Hash type spin default " + DEFAULT_HASHTABLE_SIZE_MB + " min 1 max 256");
+            printStream.println("option name OwnBook type check default true");
+            printStream.println("uciok");
         }
     }
 

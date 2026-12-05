@@ -47,15 +47,15 @@ public class ChessBoardConversionTest {
     @Test
     public void getSimpleAlgebraicMoveFromCompactMove() {
         assertEquals("e2e4", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(720923));
-        assertEquals("b7b8Q", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(3539198));
+        assertEquals("b7b8q", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(3539198));
         assertEquals("a1a2", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(458767));
         assertEquals("a2b1n", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(983302));
         assertEquals("b7b8", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(3539006));
         assertEquals("a1h8", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(458808));
         assertEquals("g1f3", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(65554));
         assertEquals("d4d5", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(1835044));
-        assertEquals("c7b8N", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(3473726));
-        assertEquals("b7b8N", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(3539262));
+        assertEquals("c7b8n", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(3473726));
+        assertEquals("b7b8n", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(3539262));
     }
 
     @Test

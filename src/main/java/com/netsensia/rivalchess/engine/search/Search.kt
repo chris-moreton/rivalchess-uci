@@ -16,10 +16,9 @@ import com.netsensia.rivalchess.enums.MoveOrder
 import com.netsensia.rivalchess.enums.SearchState
 import com.netsensia.rivalchess.model.Board
 import com.netsensia.rivalchess.model.Colour
-import com.netsensia.rivalchess.model.util.BoardUtils.getLegalMoves
+import com.netsensia.rivalchess.uci.UciSearchInfo
 import com.netsensia.rivalchess.model.util.FenUtils.getBoardModel
 import com.netsensia.rivalchess.openings.OpeningLibrary
-import com.netsensia.rivalchess.util.getSimpleAlgebraicMoveFromCompactMove
 import java.io.PrintStream
 import java.util.*
 
@@ -54,6 +53,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     private var searchStartTime: Long = -1
     private var searchTargetEndTime: Long = 0
     private var searchEndTime: Long = 0
+    private var lastInfoMillis = 0L
     private var finalDepthToSearch = 1
     var iterativeDeepeningDepth = 1
 
@@ -100,6 +100,10 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         iterativeDeepeningDepth = depth
         val newWindow = aspirationSearch(depth, aspirationWindow.low, aspirationWindow.high, 1)
         reorderDepthZeroMoves()
+        if (isUciMode && !abortingSearch && searchDuration - lastInfoMillis >= Uci.UCI_TIMER_INTERVAL_MILLIS.value) {
+            UciSearchInfo.publish(this, printStream, false)
+            lastInfoMillis = searchDuration
+        }
         if (!abortingSearch && currentPath.score >= MATE_SCORE_START) {
             val matePath = solveForMate(engineBoard, VALUE_MATE - currentPath.score)
             if (matePath != null) currentPath.setPath(matePath)
@@ -602,6 +606,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     @Synchronized fun initSearchVariables() {
         if (engineState != SearchState.REQUESTED) abortingSearch = false
+        lastInfoMillis = 0L
         currentPath.reset()
         currentPath.move[0] = 0
         engineState = SearchState.SEARCHING
@@ -702,24 +707,12 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     fun setSearchComplete() {
         searchEndTime = System.currentTimeMillis()
-        if (isUciMode) {
-            val move = getFinalMove()
-            printStream.println("bestmove " + if (move == 0) "0000" else getSimpleAlgebraicMoveFromCompactMove(move))
-        }
+        if (isUciMode) UciSearchInfo.publish(this, printStream, true)
         engineState = SearchState.COMPLETE
     }
 
     fun quit() {
         quit = true
-    }
-
-    private fun getFinalMove(): Int {
-        if (currentMove == 0) {
-            val board = Board.fromFen(getFen())
-            val moves = board.getLegalMoves()
-            return moves.firstOrNull()?.let { EngineMove(it).compact } ?: 0
-        }
-        return currentMove
     }
 
     override fun run() {

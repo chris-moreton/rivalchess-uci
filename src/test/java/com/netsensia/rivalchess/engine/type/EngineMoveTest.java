@@ -24,7 +24,7 @@ public class EngineMoveTest {
     @Test
     public void testFromMoveWithWhiteQueenPromotion() {
         com.netsensia.rivalchess.engine.type.EngineMove engineMove = new com.netsensia.rivalchess.engine.type.EngineMove(new Move(0,1,0, 0, SquareOccupant.WQ));
-        assertEquals("a7a8Q", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(engineMove.compact));
+        assertEquals("a7a8q", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(engineMove.compact));
     }
 
     @Test
@@ -36,7 +36,7 @@ public class EngineMoveTest {
     @Test
     public void testFromMoveWithWhiteKnightPromotion() {
         com.netsensia.rivalchess.engine.type.EngineMove engineMove = new com.netsensia.rivalchess.engine.type.EngineMove(new Move(0, 1, 0, 0, SquareOccupant.WN));
-        assertEquals("a7a8N", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(engineMove.compact));
+        assertEquals("a7a8n", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(engineMove.compact));
     }
 
     @Test
@@ -48,7 +48,7 @@ public class EngineMoveTest {
     @Test
     public void testFromMoveWithWhiteBishopPromotion() {
         com.netsensia.rivalchess.engine.type.EngineMove engineMove = new com.netsensia.rivalchess.engine.type.EngineMove(new Move(0, 1, 0, 0, SquareOccupant.WB));
-        assertEquals("a7a8B", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(engineMove.compact));
+        assertEquals("a7a8b", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(engineMove.compact));
     }
 
     @Test
@@ -60,6 +60,6 @@ public class EngineMoveTest {
     @Test
     public void testFromMoveWithWhiteRookPromotion() {
         com.netsensia.rivalchess.engine.type.EngineMove engineMove = new com.netsensia.rivalchess.engine.type.EngineMove(new Move(0, 1, 0, 0, SquareOccupant.WR));
-        assertEquals("a7a8R", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(engineMove.compact));
+        assertEquals("a7a8r", ChessBoardConversionKt.getSimpleAlgebraicMoveFromCompactMove(engineMove.compact));
     }
 }

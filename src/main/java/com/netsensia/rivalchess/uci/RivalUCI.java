@@ -1,19 +1,17 @@
 package com.netsensia.rivalchess.uci;
 
-import com.netsensia.rivalchess.config.Uci;
 import com.netsensia.rivalchess.engine.search.Search;
 
 import com.netsensia.rivalchess.engine.board.EngineBoard;
 import com.netsensia.rivalchess.model.Board;
-import java.util.Timer;
 
 public final class RivalUCI {
     private RivalUCI() {}
 
+    /** Compatibility entry point. UCI output is now published by the search thread at the root. */
+    @Deprecated
     public static void startEngineTimer(Search rivalSearch) {
         rivalSearch.setUciMode(true);
-        EngineMonitor monitor = new EngineMonitor(rivalSearch);
-        new Timer().schedule(monitor, Uci.UCI_TIMER_INTERVAL_MILLIS.getValue(), Uci.UCI_TIMER_INTERVAL_MILLIS.getValue());
     }
 
     public static void main(String[] args) {
@@ -42,7 +40,7 @@ public final class RivalUCI {
             timeMultiple = 1;
         }
 
-        startEngineTimer(rivalSearch);
+        rivalSearch.setUciMode(true);
         rivalSearch.setHashSizeMB(32);
 
         new Thread(rivalSearch).start();
