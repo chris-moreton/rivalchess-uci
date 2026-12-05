@@ -38,12 +38,3 @@ internal fun tooManyQuiets(depth: Int, searchedQuiets: Int, improving: Boolean):
     val budget = quietBudgets[depth]
     return searchedQuiets >= if (improving) budget else budget / 2
 }
-
-// No accepted Rust history-prune threshold. Start at three or more quiets
-// searched and require a combined butterfly/continuation malus.
-internal fun poorQuietHistory(depth: Int, history: Int) =
-    depth in 1..3 && history < -384 * depth
-
-// Rust SEE uses a 175-unit material pawn; Java uses 100. 23 * 100 / 175 ~ 13.
-internal fun losingCapture(depth: Int, see: Int) =
-    depth in 1..5 && see < -13 * depth * depth

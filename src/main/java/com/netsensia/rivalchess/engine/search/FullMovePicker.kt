@@ -10,7 +10,6 @@ internal class FullMovePicker {
     private enum class Stage { HASH, MATE_HINT, SCORE_CAPTURES, GOOD, FIRST_KILLER, SECOND_KILLER, COUNTER, SCORE_QUIETS, QUIETS, BAD }
     private var stage = Stage.HASH
     val pickingBadTacticals: Boolean get() = stage == Stage.BAD
-    val lastCaptureSee: Int get() = captures.see[captures.lastIndex]
     private var hash = 0
     private val captures = ListBuffer(MoveGroup.TACTICAL)
     private val quiets = ListBuffer(MoveGroup.QUIET)
@@ -77,8 +76,6 @@ internal class FullMovePicker {
     private class ListBuffer(val group: MoveGroup) {
         val moves = IntArray(MAX_LEGAL_MOVES)
         val scores = IntArray(MAX_LEGAL_MOVES)
-        val see = if (group == MoveGroup.TACTICAL) IntArray(MAX_LEGAL_MOVES) else IntArray(0)
-        var lastIndex = -1
         var count = -1
 
         fun generate(s: Search): ListBuffer {
@@ -87,14 +84,8 @@ internal class FullMovePicker {
         }
 
         fun score(s: Search, ply: Int) {
-            for (i in 0 until count) {
-                val move = moves[i]
-                if (move == 0) continue
-                if (group == MoveGroup.TACTICAL) {
-                    see[i] = s.staticExchangeEvaluator.staticExchangeEvaluation(s.engineBoard, move)
-                    scores[i] = s.tacticalScore(move, see[i])
-                } else scores[i] = s.quietOrderScore(ply, move)
-            }
+            for (i in 0 until count) if (moves[i] != 0)
+                scores[i] = if (group == MoveGroup.TACTICAL) s.tacticalScore(moves[i]) else s.quietOrderScore(ply, moves[i])
         }
 
         fun take(move: Int): Boolean {
@@ -112,7 +103,6 @@ internal class FullMovePicker {
                 if (best < 0 || scores[i] > scores[best] || (scores[i] == scores[best] && moves[i] < moves[best])) best = i
             }
             if (best < 0) return 0
-            lastIndex = best
             val move = moves[best]
             moves[best] = 0
             return move

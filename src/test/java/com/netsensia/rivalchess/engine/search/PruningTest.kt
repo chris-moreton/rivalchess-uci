@@ -18,52 +18,6 @@ class PruningTest {
         initSearchVariables()
     }
 
-    @Test fun losingCaptureUsesTheOriginalExchangeScoreAtItsOwnDepth() {
-        assertFalse(losingCapture(1, -13))
-        assertTrue(losingCapture(1, -14))
-        assertFalse(losingCapture(5, -325))
-        assertTrue(losingCapture(5, -326))
-        assertFalse(losingCapture(6, -8192))
-        val s = fresh("6k1/8/4p3/3p4/3Q4/8/8/6K1 w - - 0 1")
-        val capture = com.netsensia.rivalchess.util.getEngineMoveFromSimpleAlgebraic("d4d5").compact
-        val expected = s.staticExchangeEvaluator.staticExchangeEvaluation(s.engineBoard, capture)
-        assertTrue(expected < -13)
-        val p = FullMovePicker()
-        p.reset(0)
-        var move = p.next(s, 1)
-        while (move != 0 && move != capture) move = p.next(s, 1)
-        assertEquals(capture, move)
-        assertTrue(p.pickingBadTacticals)
-        assertEquals(expected, p.lastCaptureSee)
-    }
-
-    @Test fun quietSeeUsesZeroInitialGainAndChecksLegalityOfTheRecapture() {
-        fun after(fen: String, move: String): Int {
-            val s = fresh(fen)
-            val b = s.engineBoard
-            val m = com.netsensia.rivalchess.util.getEngineMoveFromSimpleAlgebraic(move).compact
-            assertTrue(b.makeMove(m))
-            val key = b.boardHashObject.key(b)
-            val position = b.getFen()
-            val score = s.staticExchangeEvaluator.quietSeeAfterMove(b, toSquare(m))
-            assertEquals(key, b.boardHashObject.key(b))
-            assertEquals(position, b.getFen())
-            return score
-        }
-        assertEquals(-VALUE_KNIGHT, after("6k1/8/4p3/8/8/2N5/8/6K1 w - - 0 1", "c3d5"))
-        assertEquals(0, after("4k3/8/4p3/8/8/2N5/8/4R1K1 w - - 0 1", "c3d5"))
-        assertEquals(0, after("6k1/8/3p4/8/4PP2/8/8/6K1 w - - 0 1", "e4e5"))
-    }
-
-    @Test fun historyPruneNeedsNegativeEvidenceAtTheCurrentDepth() {
-        assertFalse(poorQuietHistory(1, 0))
-        assertFalse(poorQuietHistory(1, -384))
-        assertTrue(poorQuietHistory(1, -385))
-        assertFalse(poorQuietHistory(3, -1000))
-        assertTrue(poorQuietHistory(3, -1153))
-        assertFalse(poorQuietHistory(4, -8192))
-    }
-
     @Test fun quietBudgetCountsPreviouslySearchedQuietsAndProtectsImprovingNodes() {
         assertFalse(tooManyQuiets(1, 0, false))
         assertFalse(tooManyQuiets(1, 3, false))

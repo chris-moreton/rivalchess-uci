@@ -472,16 +472,11 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
             val quiet = isQuiet(move)
             val promotion = move and PROMOTION_PIECE_TOSQUARE_MASK_FULL != 0
             val reducible = depth >= 3 && searchedMoves > 0 && !isCheck && !promotion && (quiet || picker.pickingBadTacticals)
-            val refutation = move == counter || move == killerMoves[ply][0] || move == killerMoves[ply][1] || move == mateKiller[ply]
-            val historyCandidate = quiet && scout && !refutation && depthRemaining in 1..3 && quietCount >= 3
-            val history = when {
-                quiet && (reducible || historyCandidate) -> quietHistory(ply, move)
-                reducible -> {
-                    val index = captureIndex(move)
-                    if (index >= 0) captureHistory[index] else 0
-                }
-                else -> 0
+            val history = if (!reducible) 0 else if (quiet) quietHistory(ply, move) else {
+                val index = captureIndex(move)
+                if (index >= 0) captureHistory[index] else 0
             }
+            val refutation = move == counter || move == killerMoves[ply][0] || move == killerMoves[ply][1] || move == mateKiller[ply]
 
             if (engineBoard.makeMove(move)) {
                 legalMoveCount ++
@@ -495,23 +490,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                 val lateQuiet = scout && searchedMoves > 0 && searchPathPly.score > -MATE_SCORE_START &&
                         quiet && !moveGivesCheck && !wasPawnPush && move != highRankingMove && extensions == updatedExtensions
                 if (lateQuiet && (futileQuiet(depthRemaining, staticEval, localLow) ||
-                                (!refutation && tooManyQuiets(depthRemaining, quietCount, improving)) ||
-                                (historyCandidate && poorQuietHistory(depthRemaining, history)))) {
-                    engineBoard.unMakeMove()
-                    continue
-                }
-
-                if (lateQuiet && !refutation && depthRemaining in 1..3 &&
-                        staticExchangeEvaluator.quietSeeAfterMove(engineBoard, toSquare(move)) < -80 * depthRemaining) {
-                    engineBoard.unMakeMove()
-                    continue
-                }
-
-                // The picker's exchange value was computed on this move's parent
-                // board. Hash/mate hints and the good-capture band never enter here.
-                if (scout && searchedMoves > 0 && searchPathPly.score > -MATE_SCORE_START &&
-                        picker.pickingBadTacticals && !promotion && !moveGivesCheck && !refutation &&
-                        extensions == updatedExtensions && losingCapture(depthRemaining, picker.lastCaptureSee)) {
+                                (!refutation && tooManyQuiets(depthRemaining, quietCount, improving)))) {
                     engineBoard.unMakeMove()
                     continue
                 }
