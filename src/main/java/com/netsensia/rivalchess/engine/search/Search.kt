@@ -296,7 +296,8 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
                 val lateQuiet = scout && searchedMoves > 0 && searchPathPly.score > -MATE_SCORE_START &&
                         quiet && !moveGivesCheck && !wasPawnPush && move != highRankingMove && extensions == updatedExtensions
-                if (lateQuiet && futileQuiet(depthRemaining, staticEval, localLow)) {
+                if (lateQuiet && (futileQuiet(depthRemaining, staticEval, localLow) ||
+                                (!refutation && tooManyQuiets(depthRemaining, quietCount, improving)))) {
                     engineBoard.unMakeMove()
                     continue
                 }

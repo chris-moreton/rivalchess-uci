@@ -30,3 +30,11 @@ internal fun lateReduction(depth: Int, moveNumber: Int, pv: Boolean, improving: 
             (if (refutation) 1 else 0) - (if (capture) 1 else 0) - history / divisor
     return reduction.coerceIn(0, if (capture) 1 else depth - 2)
 }
+
+private val quietBudgets = intArrayOf(0, 9, 6, 9, 19, 28)
+
+internal fun tooManyQuiets(depth: Int, searchedQuiets: Int, improving: Boolean): Boolean {
+    if (depth !in 1 until quietBudgets.size) return false
+    val budget = quietBudgets[depth]
+    return searchedQuiets >= if (improving) budget else budget / 2
+}

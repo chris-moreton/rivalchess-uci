@@ -18,6 +18,16 @@ class PruningTest {
         initSearchVariables()
     }
 
+    @Test fun quietBudgetCountsPreviouslySearchedQuietsAndProtectsImprovingNodes() {
+        assertFalse(tooManyQuiets(1, 0, false))
+        assertFalse(tooManyQuiets(1, 3, false))
+        assertTrue(tooManyQuiets(1, 4, false))
+        assertFalse(tooManyQuiets(1, 8, true))
+        assertTrue(tooManyQuiets(1, 9, true))
+        assertTrue(tooManyQuiets(5, 14, false))
+        assertFalse(tooManyQuiets(6, 99, false))
+    }
+
     @Test fun logarithmicReductionsProtectEarlyTacticalAndPromisingMoves() {
         fun r(d: Int = 8, m: Int = 16, pv: Boolean = false, up: Boolean = false,
               refute: Boolean = false, cap: Boolean = false, hist: Int = 0) =
