@@ -401,7 +401,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     private fun hashProbe(entry: Long, depthRemaining: Int, window: Window, bestPath: SearchPath): HashProbeResult {
         var hashMove = TranspositionTable.move(entry)
         if (ADDITIONAL_HASHENTRY_VERIFICATION && hashMove != 0 && !verifyMove(hashMove)) hashMove = 0
-        if (entry != 0L && TranspositionTable.depth(entry) >= depthRemaining) {
+        if (entry != 0L && TranspositionTable.depth(entry) >= depthRemaining.coerceAtLeast(0)) {
             val score = TranspositionTable.score(entry)
             if (hashProbeResult(TranspositionTable.bound(entry), score, window))
                 return HashProbeResult(hashMove, window, bestPath.withScore(score).withPath(hashMove))
@@ -504,14 +504,44 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         engineBoard.boardHashObject.clearHash()
     }
 
-    private fun quiesce(depth: Int, ply: Int, quiescePly: Int, low: Int, high: Int, isCheck: Boolean, staticEval: Int = TranspositionTable.NO_EVAL): SearchPath {
+    internal fun quiesce(depth: Int, ply: Int, quiescePly: Int, low: Int, high: Int, isCheck: Boolean, staticEval: Int = TranspositionTable.NO_EVAL): SearchPath {
         if (enterNode()) return SearchPath()
+        val path = searchPath[ply].reset()
+        if (quiescePly > 0 && isDraw()) return path.withScore(drawScore(isCheck))
 
-        searchPath[ply].height = 0
-        if (quiescePly > 0 && isDraw()) return searchPath[ply].withScore(drawScore(isCheck))
-        searchPath[ply].score = if (isCheck) low else if (staticEval != TranspositionTable.NO_EVAL)
-            staticEval else evaluate(engineBoard, evalAttacks)
+        // The full-search horizon already probes/stores at depth zero. Recursive
+        // q entries carry their precise remaining budget, encoded below zero.
+        val table = engineBoard.boardHashObject
+        val recursive = quiescePly > 0 && depth > 0
+        val qDepth = depth - MAX_QUIESCE_DEPTH
+        val entry = if (recursive) table.probe(engineBoard) else 0L
+        if (entry != 0L && TranspositionTable.depth(entry) == qDepth) {
+            val score = TranspositionTable.score(entry)
+            val usable = when (TranspositionTable.bound(entry)) {
+                EXACT -> true
+                LOWER -> score >= high
+                else -> score <= low
+            }
+            if (usable) {
+                val move = TranspositionTable.move(entry)
+                if (move != 0) path.withPath(move)
+                return path.withScore(score)
+            }
+        }
 
+        val eval = if (isCheck) TranspositionTable.NO_EVAL else if (staticEval != TranspositionTable.NO_EVAL)
+            staticEval else staticEvaluation(entry)
+        path.score = if (isCheck) low else eval
+        val result = searchQuiescenceMoves(depth, ply, quiescePly, low, high, isCheck)
+        if (recursive && !abortingSearch) {
+            val flag = if (result.score >= high) LOWER else if (result.score <= low) UPPER else EXACT
+            val move = if (result.height > 0) result.move[0] else 0
+            table.storeHashMove(move, engineBoard, result.score, flag, qDepth, eval)
+        }
+        return result
+    }
+
+    private fun searchQuiescenceMoves(depth: Int, ply: Int, quiescePly: Int, low: Int, high: Int, isCheck: Boolean): SearchPath {
         if (depth == 0 || searchPath[ply].score >= high) return searchPath[ply]
 
         var newLow = searchPath[ply].score.coerceAtLeast(low)

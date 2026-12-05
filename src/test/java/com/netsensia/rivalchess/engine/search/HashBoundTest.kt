@@ -29,6 +29,23 @@ class HashBoundTest {
         }
     }
 
+    @Test fun recursiveQuiescenceRequiresItsOwnHorizonAndUsableBound() {
+        val s = newSearch()
+        val table = s.engineBoard.boardHashObject
+        val eval = evaluate(s.engineBoard)
+        fun q(depth: Int) = s.quiesce(depth, 2, 1, -10000, 10000, false).score
+        table.storeHashMove(0, s.engineBoard, 777, EXACT, -2)
+        assertEquals(777, q(MAX_QUIESCE_DEPTH - 2))
+        assertEquals(eval, q(MAX_QUIESCE_DEPTH - 3))
+        s.clearHash()
+        table.storeHashMove(0, s.engineBoard, 777, LOWER, -2)
+        assertEquals(eval, q(MAX_QUIESCE_DEPTH - 2))
+        s.clearHash()
+        q(MAX_QUIESCE_DEPTH - 2)
+        assertEquals(-2, com.netsensia.rivalchess.engine.hash.TranspositionTable.depth(table.probe(s.engineBoard)))
+        assertEquals(eval, s.search(0, 1, -10000, 10000, 0, false).score)
+    }
+
     @Test fun mateInOneFromHashRetainsDistanceAtAnotherPly() {
         val s = newSearch()
         s.setBoard(Board.fromFen("8/8/8/8/1q6/3k4/8/3K4 b - - 0 1"))
