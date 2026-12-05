@@ -236,10 +236,6 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         val canFutilityPrune = canFutilityPrune(depthRemaining, localLow)
         val plyExtensions = checkExtend + threatExtend
 
-        if (ply == 1 && depth == 9 && low == 85 && high == 86 && extensions == 6 && isCheck && depthRemaining == 9 && checkExtend == 6) {
-            useScoutSearch = false
-        }
-
         orderedMoves[ply] = engineBoard.moveGenerator().generateLegalMoves().moves
         moveOrderStatus[ply] = MoveOrder.NONE
         var legalMoveCount = 0
