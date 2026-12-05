@@ -18,6 +18,22 @@ class PruningTest {
         initSearchVariables()
     }
 
+    @Test fun logarithmicReductionsProtectEarlyTacticalAndPromisingMoves() {
+        fun r(d: Int = 8, m: Int = 16, pv: Boolean = false, up: Boolean = false,
+              refute: Boolean = false, cap: Boolean = false, hist: Int = 0) =
+            lateReduction(d, m, pv, up, refute, cap, hist)
+        assertEquals(0, r(m = 1))
+        assertEquals(0, r(d = 2))
+        assertTrue(r() > r(m = 2))
+        assertEquals(r() - 1, r(pv = true))
+        assertEquals(r() - 1, r(up = true))
+        assertEquals(r() - 1, r(refute = true))
+        assertEquals(r() - 1, r(hist = 3084))
+        assertEquals(1, r(cap = true))
+        assertEquals(0, r(cap = true, hist = 8192))
+        assertEquals(1, r(d = 3, m = 100, hist = -24000))
+    }
+
     @Test fun quietFutilityHasStrictDepthAndAlphaEdgesAndSearchesAFirstMove() {
         assertFalse(futileQuiet(1, 0, 54))
         assertTrue(futileQuiet(1, 0, 55))

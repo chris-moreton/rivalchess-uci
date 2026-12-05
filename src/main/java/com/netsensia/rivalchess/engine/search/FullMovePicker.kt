@@ -9,6 +9,7 @@ import com.netsensia.rivalchess.engine.board.MoveGroup
 internal class FullMovePicker {
     private enum class Stage { HASH, MATE_HINT, SCORE_CAPTURES, GOOD, FIRST_KILLER, SECOND_KILLER, COUNTER, SCORE_QUIETS, QUIETS, BAD }
     private var stage = Stage.HASH
+    val pickingBadTacticals: Boolean get() = stage == Stage.BAD
     private var hash = 0
     private val captures = ListBuffer(MoveGroup.TACTICAL)
     private val quiets = ListBuffer(MoveGroup.QUIET)

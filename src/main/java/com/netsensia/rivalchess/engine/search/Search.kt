@@ -263,6 +263,9 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
         val plyExtensions = checkExtend + threatExtend
 
+        val improving = isImproving(ply)
+        val pv = high.toLong() - low != 1L
+        val counter = counterMove(ply)
         val picker = pickers[ply]
         picker.reset(highRankingMove)
         var searchedMoves = 0
@@ -274,6 +277,13 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
             val move = picker.next(this, ply)
             if (move == 0) break
             val quiet = isQuiet(move)
+            val promotion = move and PROMOTION_PIECE_TOSQUARE_MASK_FULL != 0
+            val reducible = depth >= 3 && searchedMoves > 0 && !isCheck && !promotion && (quiet || picker.pickingBadTacticals)
+            val history = if (!reducible) 0 else if (quiet) quietHistory(ply, move) else {
+                val index = captureIndex(move)
+                if (index >= 0) captureHistory[index] else 0
+            }
+            val refutation = move == counter || move == killerMoves[ply][0] || move == killerMoves[ply][1] || move == mateKiller[ply]
 
             if (engineBoard.makeMove(move)) {
                 legalMoveCount ++
@@ -291,24 +301,21 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                     continue
                 }
 
-                val lmr = lateMoveReductions(legalMoveCount, moveGivesCheck, extensions != updatedExtensions, move)
-                val adjustedDepth = depth - lmr
+                val reduction = if (reducible && !moveGivesCheck && extensions == updatedExtensions)
+                    lateReduction(depth, searchedMoves + 1, pv, improving, refutation, !quiet, history) else 0
 
-                val firstPath =
-                    scoutSearch(useScoutSearch, adjustedDepth, ply + 1, localLow, localHigh, updatedExtensions, moveGivesCheck).also {
-                        it.score = adjustedMateScore(-it.score)
-                    }
-
-                if (abortingSearch) {
-                    engineBoard.unMakeMove()
-                    return SearchPath()
-                }
-
-                // If we used LMR and it didn't fail low, research
-                val newPath = if (lmr > 0 && firstPath.score > localLow)
+                val newPath = if (reduction == 0) {
                     scoutSearch(useScoutSearch, depth, ply + 1, localLow, localHigh, updatedExtensions, moveGivesCheck).also {
                         it.score = adjustedMateScore(-it.score)
-                    } else firstPath
+                    }
+                } else {
+                    val reduced = search(depth - reduction - 1, ply + 1, -localLow - 1, -localLow,
+                            updatedExtensions, moveGivesCheck).also { it.score = adjustedMateScore(-it.score) }
+                    if (!abortingSearch && reduced.score > localLow)
+                        scoutSearch(useScoutSearch, depth, ply + 1, localLow, localHigh, updatedExtensions, moveGivesCheck).also {
+                            it.score = adjustedMateScore(-it.score)
+                        } else reduced
+                }
 
                 if (abortingSearch) {
                     engineBoard.unMakeMove()
@@ -380,9 +387,8 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         return if (cached != TranspositionTable.NO_EVAL) cached else evaluate(engineBoard, evalAttacks)
     }
 
-    private fun lateMoveReductions(legalMoveCount: Int, moveGivesCheck: Boolean, extended: Boolean, move: Int) =
-        if (moveGivesCheck || extended || legalMoveCount < 4 ||
-                historyScore(engineBoard.mover.opponent(), fromSquare(move), toSquare(move)) > 0) 0 else 1
+    private fun quietHistory(ply: Int, move: Int) =
+        historyScore(mover, fromSquare(move), toSquare(move)) + continuationScore(ply, move)
 
     private fun wasPawnPush(): Boolean {
         val lastMove = engineBoard.moveHistory[engineBoard.numMovesMade - 1]!!
