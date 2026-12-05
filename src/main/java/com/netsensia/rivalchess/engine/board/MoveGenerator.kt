@@ -6,6 +6,8 @@ import com.netsensia.rivalchess.config.MAX_LEGAL_MOVES
 import com.netsensia.rivalchess.consts.*
 import com.netsensia.rivalchess.model.Colour
 
+internal enum class MoveGroup { ALL, TACTICAL, QUIET }
+
 class MoveGenerator @JvmOverloads constructor(
     private val engineBitboards: EngineBitboards,
     private val mover: Colour,
@@ -20,40 +22,47 @@ class MoveGenerator @JvmOverloads constructor(
     private val allSquaresExceptFriendlyPieces = bitboards[BITBOARD_FRIENDLY].inv()
     private val knightBitboardForMover = if (mover == Colour.WHITE) bitboards[BITBOARD_WN] else bitboards[BITBOARD_BN]
 
-    fun generateLegalMoves(): MoveGenerator {
-        moveCount = 0
+    fun generateLegalMoves(): MoveGenerator = generateMoves(MoveGroup.ALL)
 
-        generateKnightMoves()
-        generateKingMoves()
+    internal fun generateMoves(group: MoveGroup): MoveGenerator {
+        moveCount = 0
+        val targets = when (group) {
+            MoveGroup.ALL -> allSquaresExceptFriendlyPieces
+            MoveGroup.TACTICAL -> bitboards[BITBOARD_ENEMY]
+            MoveGroup.QUIET -> bitboards[BITBOARD_ALL].inv()
+        }
+
+        generateKnightMoves(targets)
+        generateKingMoves(targets, group != MoveGroup.TACTICAL)
 
         if (mover == Colour.WHITE)
-            generatePawnMoves(whitePawnMovesForward, whitePawnMovesCapture) else
-            generatePawnMoves(blackPawnMovesForward, blackPawnMovesCapture)
+            generatePawnMoves(whitePawnMovesForward, whitePawnMovesCapture, group) else
+            generatePawnMoves(blackPawnMovesForward, blackPawnMovesCapture, group)
 
-        generateSliderMoves(BITBOARD_WR, BITBOARD_BR, MagicBitboards.rookVars)
-        generateSliderMoves(BITBOARD_WB, BITBOARD_BB, MagicBitboards.bishopVars)
+        generateSliderMoves(BITBOARD_WR, BITBOARD_BR, MagicBitboards.rookVars, targets)
+        generateSliderMoves(BITBOARD_WB, BITBOARD_BB, MagicBitboards.bishopVars, targets)
 
         moves[moveCount] = 0
 
         return this
     }
 
-    private fun generateKnightMoves() {
+    private fun generateKnightMoves(targets: Long) {
         applyToSquares(knightBitboardForMover) { from ->
             val fromShifted = from shl 16
-            applyToSquares(knightMoves[from] and allSquaresExceptFriendlyPieces) { to ->
+            applyToSquares(knightMoves[from] and targets) { to ->
                 moves[moveCount++] = (fromShifted or to)
             }
         }
     }
 
-    private fun generateKingMoves() {
-        if (mover == Colour.WHITE)
+    private fun generateKingMoves(targets: Long, castles: Boolean) {
+        if (castles && mover == Colour.WHITE)
             generateCastleMoves(
                     3, 4, Colour.BLACK,
                     CASTLEPRIV_WK, CASTLEPRIV_WQ,
                     WHITEKINGSIDECASTLESQUARES, WHITEQUEENSIDECASTLESQUARES)
-        else
+        else if (castles)
             generateCastleMoves(
                     59, 60, Colour.WHITE,
                     CASTLEPRIV_BK, CASTLEPRIV_BQ,
@@ -62,7 +71,7 @@ class MoveGenerator @JvmOverloads constructor(
         val kingSquare = if (mover == Colour.WHITE) whiteKingSquare else blackKingSquare
 
         val from = kingSquare shl 16
-        applyToSquares(kingMoves[kingSquare] and allSquaresExceptFriendlyPieces) { to ->
+        applyToSquares(kingMoves[kingSquare] and targets) { to ->
             moves[moveCount++] = (from or to)
         }
     }
@@ -88,7 +97,7 @@ class MoveGenerator @JvmOverloads constructor(
         }
     }
 
-    private fun generateSliderMoves(whitePiece: Int, blackPiece: Int, magicVars: MagicVars) {
+    private fun generateSliderMoves(whitePiece: Int, blackPiece: Int, magicVars: MagicVars, targets: Long) {
         val bitboard: Long = if (mover == Colour.WHITE)
             bitboards[whitePiece] or bitboards[BITBOARD_WQ] else
             bitboards[blackPiece] or bitboards[BITBOARD_BQ]
@@ -96,7 +105,7 @@ class MoveGenerator @JvmOverloads constructor(
         applyToSquares(bitboard) { from ->
             val toSquares = magicVars.moves[from][((bitboards[BITBOARD_ALL] and magicVars.mask[from]) *
                     magicVars.number[from] ushr magicVars.shift[from]).toInt()] and
-                    allSquaresExceptFriendlyPieces
+                    targets
             val fromShifted = from shl 16
             applyToSquares(toSquares) { to ->
                 moves[moveCount++] = (fromShifted or to)
@@ -189,15 +198,17 @@ class MoveGenerator @JvmOverloads constructor(
         }
     }
 
-    private fun generatePawnMoves(bitboardMaskForwardPawnMoves: LongArray, bitboardMaskCapturePawnMoves: LongArray) {
+    private fun generatePawnMoves(bitboardMaskForwardPawnMoves: LongArray, bitboardMaskCapturePawnMoves: LongArray, group: MoveGroup) {
         val emptySquaresBitboard = bitboards[BITBOARD_ALL].inv()
 
         applyToSquares(if (mover == Colour.WHITE) bitboards[BITBOARD_WP] else bitboards[BITBOARD_BP]) {
-            addPawnMoves(it shl 16, pawnForwardAndCaptureMovesBitboard(
-                    it,
-                    bitboardMaskCapturePawnMoves,
-                    pawnForwardMovesBitboard(bitboardMaskForwardPawnMoves[it] and emptySquaresBitboard)
-            ), false)
+            val pushes = pawnForwardMovesBitboard(bitboardMaskForwardPawnMoves[it] and emptySquaresBitboard)
+            val destinations = when (group) {
+                MoveGroup.ALL -> pawnForwardAndCaptureMovesBitboard(it, bitboardMaskCapturePawnMoves, pushes)
+                MoveGroup.TACTICAL -> pawnForwardAndCaptureMovesBitboard(it, bitboardMaskCapturePawnMoves, pushes and (RANK_1 or RANK_8))
+                MoveGroup.QUIET -> pushes and (RANK_1 or RANK_8).inv()
+            }
+            addPawnMoves(it shl 16, destinations, false)
         }
     }
 

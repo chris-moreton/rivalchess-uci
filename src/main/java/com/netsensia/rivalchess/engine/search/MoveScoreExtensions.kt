@@ -4,33 +4,7 @@ import com.netsensia.rivalchess.consts.*
 import com.netsensia.rivalchess.engine.eval.pieceValue
 import com.netsensia.rivalchess.engine.board.getScore
 import com.netsensia.rivalchess.engine.board.isCapture
-import com.netsensia.rivalchess.enums.MoveOrder
 import com.netsensia.rivalchess.model.Colour
-
-@kotlin.ExperimentalUnsignedTypes
-fun Search.getHighScoreMove(ply: Int, hashMove: Int): Int {
-    if (moveOrderStatus[ply] === MoveOrder.NONE) {
-        if (hashMove != 0) {
-            var c = 0
-            while (orderedMoves[ply][c] != 0) {
-                if (orderedMoves[ply][c] == hashMove) {
-                    orderedMoves[ply][c] = -1
-                    return hashMove
-                }
-                c++
-            }
-        }
-        var i = 0
-        while (orderedMoves[ply][i] != 0) {
-            val move = orderedMoves[ply][i]
-            if (move != -1) orderingScores[ply][i] =
-                if (isQuiet(move)) quietOrderScore(ply, move) else tacticalScore(move)
-            ++i
-        }
-        moveOrderStatus[ply] = MoveOrder.ALL
-    }
-    return pickRemaining(ply)
-}
 
 @kotlin.ExperimentalUnsignedTypes
 internal fun Search.captureIndex(move: Int): Int {
@@ -77,29 +51,12 @@ fun Search.scoreFullWidthMoves(ply: Int) {
 
             val killerScore = scoreKillerMoves(ply, move)
             val quietScore = historyScore(engineBoard.mover, fromSquare, toSquare) + scorePieceSquareValues(fromSquare, toSquare)
-            orderingScores[ply][i] = if (killerScore > 0) 100000 + killerScore else quietScore
             // Root ordering and check evasions still use the packed score path.
             val packed = if (killerScore > 0) killerScore else (50 + quietScore / 2).coerceIn(1, 104)
             orderedMoves[ply][i] = move or ((127 - packed) shl 24)
         }
         i++
     }
-}
-
-@kotlin.ExperimentalUnsignedTypes
-internal fun Search.pickRemaining(ply: Int): Int {
-    val moves = orderedMoves[ply]
-    var best = -1
-    var i = 0
-    while (moves[i] != 0) {
-        if (moves[i] != -1 && (best < 0 || orderingScores[ply][i] > orderingScores[ply][best] ||
-                    (orderingScores[ply][i] == orderingScores[ply][best] && moveNoScore(moves[i]) < moveNoScore(moves[best])))) best = i
-        ++i
-    }
-    if (best < 0) return 0
-    val move = moveNoScore(moves[best])
-    moves[best] = -1
-    return move
 }
 
 @kotlin.ExperimentalUnsignedTypes

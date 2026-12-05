@@ -10,6 +10,30 @@ import org.junit.Test
 class MoveOrderingTest {
     private fun move(s: String) = getEngineMoveFromSimpleAlgebraic(s).compact
 
+    @Test fun splitGenerationAndPickerPreserveAllMovesExactlyOnce() {
+        val s = Search()
+        val fens = javaClass.getResourceAsStream("/bench.fen")!!.bufferedReader().use { it.readLines() } +
+                "r3k2r/1P4P1/8/3pP3/8/8/p5p1/R3K2R w KQkq d6 0 1"
+        for (fen in fens) {
+            s.setBoard(Board.fromFen(fen))
+            fun moves(group: MoveGroup) = s.engineBoard.moveGenerator().generateMoves(group).moves.takeWhile { it != 0 }
+            val all = moves(MoveGroup.ALL)
+            val quiets = moves(MoveGroup.QUIET)
+            val tacticals = moves(MoveGroup.TACTICAL)
+            assertTrue(quiets.all { s.isQuiet(it) })
+            assertTrue(tacticals.none { s.isQuiet(it) })
+            assertEquals(all.sorted(), (quiets + tacticals).sorted())
+            val hint = tacticals.firstOrNull() ?: quiets.firstOrNull() ?: 0
+            val picker = FullMovePicker()
+            picker.reset(hint)
+            s.killerMoves[1][0] = quiets.firstOrNull() ?: 0
+            s.killerMoves[1][1] = s.killerMoves[1][0]
+            val picked = generateSequence { picker.next(s, 1).takeIf { it != 0 } }.take(all.size + 1).toList()
+            assertEquals(all.sorted(), picked.sorted())
+            if (hint != 0) assertEquals(hint, picked.first())
+        }
+    }
+
     @Test fun victimAndAttackerRankInsideSeeBand() {
         val s = Search()
         s.setBoard(Board.fromFen("6k1/8/2q1r3/3P4/8/8/8/6K1 w - - 0 1"))

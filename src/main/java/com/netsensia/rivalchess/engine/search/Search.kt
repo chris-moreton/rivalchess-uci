@@ -13,7 +13,6 @@ import com.netsensia.rivalchess.engine.eval.see.StaticExchangeEvaluator
 import com.netsensia.rivalchess.engine.eval.yCoordOfSquare
 import com.netsensia.rivalchess.engine.hash.TranspositionTable
 import com.netsensia.rivalchess.engine.type.EngineMove
-import com.netsensia.rivalchess.enums.MoveOrder
 import com.netsensia.rivalchess.enums.SearchState
 import com.netsensia.rivalchess.model.Board
 import com.netsensia.rivalchess.model.Colour
@@ -30,7 +29,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     private val evalAttacks = Attacks()
     val staticExchangeEvaluator = StaticExchangeEvaluator(SeeBoard())
 
-    val moveOrderStatus = arrayOfNulls<MoveOrder>(MAX_TREE_DEPTH)
+    private val pickers = Array(MAX_TREE_DEPTH) { FullMovePicker() }
     private var rootMove = 0
     val mateKiller = IntArray(MAX_TREE_DEPTH)
     val killerMoves: Array<IntArray>
@@ -38,7 +37,6 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     // Attacker (including colour), destination, and the captured piece type.
     val captureHistory = IntArray(12 * 64 * 6)
     private val searchedCaptures = Array(MAX_TREE_DEPTH) { IntArray(MAX_LEGAL_MOVES) }
-    val orderingScores = Array(MAX_TREE_DEPTH) { IntArray(MAX_LEGAL_MOVES) }
     private val searchedQuiets = Array(MAX_TREE_DEPTH) { IntArray(MAX_LEGAL_MOVES) }
     val orderedMoves: Array<IntArray>
     private val searchPath: Array<SearchPath>
@@ -239,14 +237,14 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         val canFutilityPrune = depthRemaining in 1..3 && staticEval + FUTILITY_MARGIN[depthRemaining - 1] < localLow
         val plyExtensions = checkExtend + threatExtend
 
-        engineBoard.moveGenerator(orderedMoves[ply]).generateLegalMoves()
+        val picker = pickers[ply]
+        picker.reset(highRankingMove)
         var captureCount = 0
         var quietCount = 0
-        moveOrderStatus[ply] = MoveOrder.NONE
         var legalMoveCount = 0
 
         while (true) {
-            val move = getHighScoreMove(ply, highRankingMove)
+            val move = picker.next(this, ply)
             if (move == 0) break
 
             if (engineBoard.makeMove(move)) {
