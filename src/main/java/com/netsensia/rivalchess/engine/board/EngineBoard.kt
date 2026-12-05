@@ -61,6 +61,7 @@ class EngineBoard @JvmOverloads constructor(board: Board = getBoardModel(FEN_STA
         get() = getBitboard(BITBOARD_BK).countTrailingZeroBits()
 
     init {
+        boardHashObject.setHashSizeMB(DEFAULT_HASHTABLE_SIZE_MB)
         setBoard(board)
     }
 
@@ -69,7 +70,6 @@ class EngineBoard @JvmOverloads constructor(board: Board = getBoardModel(FEN_STA
         halfMoveCount = board.halfMoveCount
         setEngineBoardVars(board)
         boardHashObject.hashTableVersion = 0
-        boardHashObject.setHashSizeMB(DEFAULT_HASHTABLE_SIZE_MB)
         boardHashObject.initialiseHashCode(this)
     }
 

@@ -41,7 +41,6 @@ public final class RivalUCI {
         }
 
         rivalSearch.setUciMode(true);
-        rivalSearch.setHashSizeMB(32);
 
         new Thread(rivalSearch).start();
 
