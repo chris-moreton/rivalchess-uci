@@ -18,6 +18,20 @@ class PruningTest {
         initSearchVariables()
     }
 
+    @Test fun quietFutilityHasStrictDepthAndAlphaEdgesAndSearchesAFirstMove() {
+        assertFalse(futileQuiet(1, 0, 54))
+        assertTrue(futileQuiet(1, 0, 55))
+        assertFalse(futileQuiet(5, 10, 180))
+        assertTrue(futileQuiet(5, 10, 181))
+        assertFalse(futileQuiet(6, 0, 500))
+        val s = fresh()
+        val alpha = evaluate(s.engineBoard) + 100  // above futility, below the razor trigger
+        val result = s.search(1, 1, alpha, alpha + 1, 0, false)
+        assertTrue(s.nodes > 1)
+        assertTrue(result.height > 0)
+        assertTrue(result.score < alpha)
+    }
+
     @Test fun razorVerifiesWithCapturesBeforeReturningALowScore() {
         val s = fresh()
         val eval = evaluate(s.engineBoard)

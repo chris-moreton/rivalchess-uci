@@ -221,10 +221,8 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         var localLow = hashProbeResult.window.low
         val localHigh = hashProbeResult.window.high
 
-        // A checked position has no comparable stand-pat score. The old
-        // shallow futility test still uses its original evaluation in check.
-        val staticEval = if (!isCheck || depthRemaining in 1..3) staticEvaluation(entry) else TranspositionTable.NO_EVAL
-        evalAtPly[ply] = if (isCheck) TranspositionTable.NO_EVAL else staticEval
+        val staticEval = if (isCheck) TranspositionTable.NO_EVAL else staticEvaluation(entry)
+        evalAtPly[ply] = staticEval
         val checkExtend = checkExtension(isCheck)
 
         var hashFlag = UPPER
@@ -263,11 +261,11 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
             }
         }
 
-        val canFutilityPrune = depthRemaining in 1..3 && staticEval + FUTILITY_MARGIN[depthRemaining - 1] < localLow
         val plyExtensions = checkExtend + threatExtend
 
         val picker = pickers[ply]
         picker.reset(highRankingMove)
+        var searchedMoves = 0
         var captureCount = 0
         var quietCount = 0
         var legalMoveCount = 0
@@ -275,6 +273,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         while (true) {
             val move = picker.next(this, ply)
             if (move == 0) break
+            val quiet = isQuiet(move)
 
             if (engineBoard.makeMove(move)) {
                 legalMoveCount ++
@@ -285,9 +284,10 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
                 val moveGivesCheck = engineBoard.isCheck(mover)
 
-                if (canFutilityPrune && !moveGivesCheck && !wasCapture() && !wasPawnPush) {
+                val lateQuiet = scout && searchedMoves > 0 && searchPathPly.score > -MATE_SCORE_START &&
+                        quiet && !moveGivesCheck && !wasPawnPush && move != highRankingMove && extensions == updatedExtensions
+                if (lateQuiet && futileQuiet(depthRemaining, staticEval, localLow)) {
                     engineBoard.unMakeMove()
-                    searchPathPly.score = localLow
                     continue
                 }
 
@@ -315,9 +315,10 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                     return SearchPath()
                 }
 
+                searchedMoves++
                 if (newPath.score >= localHigh) {
                     engineBoard.unMakeMove()
-                    if (isQuiet(move)) {
+                    if (quiet) {
                         recordCounter(ply, move)
                         val bonus = historyBonus(depthRemaining)
                         updateQuietHistory(ply, move, bonus)
@@ -348,7 +349,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                 }
 
                 engineBoard.unMakeMove()
-                if (isQuiet(move)) searchedQuiets[ply][quietCount++] = move
+                if (quiet) searchedQuiets[ply][quietCount++] = move
                 else {
                     val capture = captureIndex(move)
                     if (capture >= 0) searchedCaptures[ply][captureCount++] = capture
@@ -389,8 +390,6 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         return (engineBoard.mover == Colour.WHITE && lastMove.movePiece == BITBOARD_BP && lastMoveTo <= 15) ||
                 (engineBoard.mover == Colour.BLACK && lastMove.movePiece == BITBOARD_WP && lastMoveTo >= 48)
     }
-
-    private fun wasCapture() = engineBoard.moveHistory[engineBoard.numMovesMade - 1]!!.capturePiece != BITBOARD_NONE
 
     private fun isDraw() = engineBoard.halfMoveCount >= 100 || engineBoard.hasInsufficientMaterial() || engineBoard.isSearchRepetition(rootMove)
 
