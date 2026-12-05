@@ -2,6 +2,8 @@ package com.netsensia.rivalchess.engine.search
 
 import com.netsensia.rivalchess.config.MATE_SCORE_START
 
+internal const val RAZOR_MARGIN = 154
+
 internal fun selectiveWindow(alpha: Int, beta: Int, inCheck: Boolean) =
     !inCheck && alpha > -MATE_SCORE_START && beta < MATE_SCORE_START && beta.toLong() - alpha == 1L
 

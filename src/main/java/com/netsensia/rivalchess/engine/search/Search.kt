@@ -237,6 +237,14 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
             if (estimate >= localHigh) return searchPathPly.withScore(unlessStalemate(estimate))
         }
 
+        if (scout && depthRemaining == 1 && staticEval + RAZOR_MARGIN < localLow) {
+            val verification = quiesce(MAX_QUIESCE_DEPTH - 1, ply, 0, localLow - 1, localLow, false, staticEval)
+            if (abortingSearch) return SearchPath()
+            if (verification.score < localLow) return searchPathPly.withScore(unlessStalemate(verification.score)).withHeight(0)
+            // quiesce and the full search share the same path buffer at this ply.
+            searchPathPly.reset()
+        }
+
         val highRankingMove = highRankingMove(hashProbeResult.move, depthRemaining, depth, ply, localLow, localHigh, extensions, isCheck)
 
         if (abortingSearch) return SearchPath()

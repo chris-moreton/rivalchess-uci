@@ -18,6 +18,18 @@ class PruningTest {
         initSearchVariables()
     }
 
+    @Test fun razorVerifiesWithCapturesBeforeReturningALowScore() {
+        val s = fresh()
+        val eval = evaluate(s.engineBoard)
+        val alpha = eval + RAZOR_MARGIN + 1
+        assertEquals(eval, s.search(1, 1, alpha, alpha + 1, 0, false).score)
+        assertEquals(2L, s.nodes)
+        val tactical = fresh("3q2k1/8/8/8/8/8/8/3R2K1 w - - 0 1")
+        assertTrue(evaluate(tactical.engineBoard) + RAZOR_MARGIN < 0)
+        assertTrue(tactical.search(1, 1, 0, 1, 0, false).score >= 1)
+        assertTrue(tactical.nodes > 2)
+    }
+
     @Test fun reverseFutilityCutsARealScoutButPreservesTerminalAndPv() {
         assertEquals(38, reverseFutilityMargin(1, true))
         assertEquals(152, reverseFutilityMargin(2, false))
