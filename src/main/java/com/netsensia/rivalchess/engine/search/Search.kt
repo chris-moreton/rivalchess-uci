@@ -21,6 +21,8 @@ import com.netsensia.rivalchess.model.util.FenUtils.getBoardModel
 import com.netsensia.rivalchess.openings.OpeningLibrary
 import java.io.PrintStream
 import java.util.*
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 @kotlin.ExperimentalUnsignedTypes
 class Search @JvmOverloads constructor(printStream: PrintStream = System.out, board: Board = getBoardModel(FEN_START_POS)) : Runnable {
@@ -49,7 +51,9 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     @Volatile var engineState: SearchState
         private set
-    @Volatile private var quit = false
+    private val workerLock = ReentrantLock()
+    private val stateChanged = workerLock.newCondition()
+    private var quit = false
     var nodes = 0L
 
     private var millisToThink = 0
@@ -748,31 +752,44 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     val currentMove: Int
         get() = currentPath.move[0]
 
-    @Synchronized fun startSearch() {
-        abortingSearch = false
-        engineState = SearchState.REQUESTED
+    fun startSearch() = workerLock.withLock {
+        if (!quit) {
+            abortingSearch = false
+            engineState = SearchState.REQUESTED
+            stateChanged.signalAll()
+        }
     }
 
-    @Synchronized fun stopSearch() {
+    fun stopSearch() {
         abortingSearch = true
+    }
+
+    fun stopAndWait() = workerLock.withLock {
+        stopSearch()
+        while (isSearching) stateChanged.awaitUninterruptibly()
     }
 
     fun setSearchComplete() {
         searchEndTime = nanoTime()
         if (isUciMode) UciSearchInfo.publish(this, printStream, true)
-        engineState = SearchState.COMPLETE
+        workerLock.withLock {
+            engineState = SearchState.COMPLETE
+            stateChanged.signalAll()
+        }
     }
 
-    fun quit() {
+    fun quit() = workerLock.withLock {
         quit = true
+        stateChanged.signalAll()
     }
 
     override fun run() {
-        while (!quit) {
-            Thread.yield()
-            if (engineState === SearchState.REQUESTED) {
-                go()
+        while (true) {
+            workerLock.withLock {
+                while (!quit && engineState != SearchState.REQUESTED) stateChanged.awaitUninterruptibly()
+                if (engineState != SearchState.REQUESTED) return
             }
+            go()
         }
     }
 

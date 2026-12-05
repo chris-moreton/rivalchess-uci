@@ -8,7 +8,6 @@ import java.io.PrintStream;
 import com.netsensia.rivalchess.config.BuildInfo;
 import com.netsensia.rivalchess.config.Uci;
 import com.netsensia.rivalchess.model.Colour;
-import com.netsensia.rivalchess.enums.SearchState;
 import com.netsensia.rivalchess.engine.search.Search;
 import com.netsensia.rivalchess.exception.IllegalFenException;
 import com.netsensia.rivalchess.model.Board;
@@ -294,12 +293,7 @@ public class UCIController implements Runnable {
     }
 
     public void waitForSearchToComplete() {
-        SearchState state;
-        search.stopSearch();
-        do {
-            state = search.getEngineState();
-        }
-        while (state != SearchState.READY && state != SearchState.COMPLETE);
+        search.stopAndWait();
     }
 
 
