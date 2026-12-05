@@ -43,10 +43,10 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     @Volatile var engineState: SearchState
         private set
     @Volatile private var quit = false
-    var nodes = 0
+    var nodes = 0L
 
     private var millisToThink = 0
-    private var nodesToSearch = Int.MAX_VALUE
+    private var nodesToSearch = Long.MAX_VALUE
 
     @Volatile @JvmField
     var abortingSearch = true
@@ -636,7 +636,9 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         this.millisToThink = if (millisToThink < MIN_SEARCH_MILLIS) MIN_SEARCH_MILLIS else millisToThink
     }
 
-    fun setNodesToSearch(nodesToSearch: Int) {
+    fun setNodesToSearch(nodesToSearch: Int) = setNodesToSearch(nodesToSearch.toLong())
+
+    fun setNodesToSearch(nodesToSearch: Long) {
         this.nodesToSearch = nodesToSearch
     }
 

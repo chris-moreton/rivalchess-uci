@@ -32,7 +32,7 @@ public class UCIController implements Runnable {
     private int blackInc;
     private int movesToGo;
     private int maxDepth;
-    private int maxNodes;
+    private long maxNodes;
     private int moveTime;
     private boolean isInfinite;
 
@@ -140,6 +140,7 @@ public class UCIController implements Runnable {
             moveTime = -1;
             isInfinite = false;
             maxDepth = -1;
+            maxNodes = -1;
             for (int i = 1; i < parts.length; i++) {
                 handleIfGoWtime(parts, i);
                 handleIfGoBtime(parts, i);
@@ -159,14 +160,12 @@ public class UCIController implements Runnable {
     }
 
     private void setSearchOptions() {
+        search.setNodesToSearch(maxNodes > 0 ? maxNodes : Long.MAX_VALUE);
+        search.setSearchDepth(maxDepth > 0 ? maxDepth : MAX_SEARCH_DEPTH - 2);
         if (isInfinite) {
             search.setMillisToThink(MAX_SEARCH_MILLIS);
-            search.setSearchDepth(MAX_SEARCH_DEPTH - 2);
-            search.setNodesToSearch(Integer.MAX_VALUE);
         } else if (moveTime != -1 || maxNodes != -1 || maxDepth != -1) {
             search.setMillisToThink(moveTime != -1 ? moveTime : MAX_SEARCH_MILLIS);
-            search.setSearchDepth(maxDepth != -1 ? maxDepth : MAX_SEARCH_DEPTH - 2);
-            search.setNodesToSearch(maxNodes > 0 ? maxNodes : Integer.MAX_VALUE);
         } else if (whiteTime != -1) {
             int calcTime = (search.getMover() == Colour.WHITE ? whiteTime : blackTime) / (movesToGo == 0 ? 120 : movesToGo);
             int guaranteedTime = (search.getMover() == Colour.WHITE ? whiteInc : blackInc);
@@ -189,14 +188,13 @@ public class UCIController implements Runnable {
 
     private void handleIfGoNodes(String[] parts, int i) {
         if (parts[i].equals("nodes")) {
-            maxNodes = Integer.parseInt(parts[i + 1]);
+            maxNodes = Long.parseLong(parts[i + 1]);
         }
     }
 
     private void handleIfGoDepth(String[] parts, int i) {
         if (parts[i].equals("depth")) {
             maxDepth = Integer.parseInt(parts[i + 1]);
-            search.setSearchDepth(maxDepth);
         }
     }
 
