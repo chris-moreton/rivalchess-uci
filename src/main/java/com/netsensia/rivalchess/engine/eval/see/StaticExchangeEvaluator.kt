@@ -10,14 +10,15 @@ import com.netsensia.rivalchess.engine.search.toSquare
 import com.netsensia.rivalchess.model.Colour
 
 @kotlin.ExperimentalUnsignedTypes
-class StaticExchangeEvaluator {
+class StaticExchangeEvaluator internal constructor(private val scratch: SeeBoard?) {
+    constructor() : this(null)
 
     fun staticExchangeEvaluation(board: EngineBoard, compactMove: Int): Int {
 
         if (board.makeMove(compactMove, false, updateHash = false)) {
             val materialBalance = materialBalanceFromMoverPerspective(board)
             board.unMakeMove(false)
-            val seeBoard = SeeBoard(board)
+            val seeBoard = scratch?.also { it.reset(board) } ?: SeeBoard(board)
             return -seeSearch(seeBoard, toSquare(compactMove), -(materialBalance + seeBoard.makeMove(compactMove))) - materialBalance
         }
         return -Int.MAX_VALUE

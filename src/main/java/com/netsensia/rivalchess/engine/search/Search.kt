@@ -8,6 +8,7 @@ import com.netsensia.rivalchess.engine.eval.Attacks
 import com.netsensia.rivalchess.engine.eval.evaluate
 import com.netsensia.rivalchess.engine.eval.materialDifferenceEval
 import com.netsensia.rivalchess.engine.eval.pieceValue
+import com.netsensia.rivalchess.engine.eval.see.SeeBoard
 import com.netsensia.rivalchess.engine.eval.see.StaticExchangeEvaluator
 import com.netsensia.rivalchess.engine.eval.yCoordOfSquare
 import com.netsensia.rivalchess.engine.hash.isAlwaysReplaceHashTableEntryValid
@@ -28,7 +29,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     private val printStream: PrintStream
     private val evalAttacks = Attacks()
-    val staticExchangeEvaluator: StaticExchangeEvaluator = StaticExchangeEvaluator()
+    val staticExchangeEvaluator = StaticExchangeEvaluator(SeeBoard())
 
     val moveOrderStatus = arrayOfNulls<MoveOrder>(MAX_TREE_DEPTH)
     private var rootMove = 0

@@ -14,12 +14,20 @@ import java.lang.Long.numberOfTrailingZeros
 val VALUE_PAWN_PROMOTION_TO_QUEEN = pieceValue(BITBOARD_WQ) - pieceValue(BITBOARD_WP)
 
 @kotlin.ExperimentalUnsignedTypes
-class SeeBoard(board: EngineBoard) {
-    val bitboards = EngineBitboards(board.engineBitboards)
+class SeeBoard internal constructor() {
+    constructor(board: EngineBoard) : this() { reset(board) }
+
+    val bitboards = EngineBitboards()
     @JvmField
-    var mover = board.mover
+    var mover = Colour.WHITE
     
     var capturedPieceBitboardType: Int = BITBOARD_NONE
+
+    internal fun reset(board: EngineBoard) {
+        board.engineBitboards.pieceBitboards.copyInto(bitboards.pieceBitboards)
+        mover = board.mover
+        capturedPieceBitboardType = BITBOARD_NONE
+    }
 
     fun makeMove(move: Int): Int {
 
