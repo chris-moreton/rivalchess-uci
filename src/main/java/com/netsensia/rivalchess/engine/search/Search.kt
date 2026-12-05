@@ -37,7 +37,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     // Attacker (including colour), destination, and the captured piece type.
     // Current piece colour follows from the previous piece colour and distance.
     // 768 previous contexts x 384 current moves, two bytes per entry.
-    private val continuations = Array(1) { ShortArray(12 * 64 * 6 * 64) }
+    private val continuations = Array(2) { ShortArray(12 * 64 * 6 * 64) }
     private val counterMoves = IntArray(12 * 64)
     val captureHistory = IntArray(12 * 64 * 6)
     private val searchedCaptures = Array(MAX_TREE_DEPTH) { IntArray(MAX_LEGAL_MOVES) }

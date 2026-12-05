@@ -10,6 +10,28 @@ import org.junit.Test
 class MoveOrderingTest {
     private fun move(s: String) = getEngineMoveFromSimpleAlgebraic(s).compact
 
+    @Test fun twoPlyContributionSeparatesHistoriesAndDoesNotCrossNull() {
+        val s = Search()
+        val b = s.engineBoard
+        val next = move("g1f3")
+        assertTrue(b.makeMove(move("e2e4")))
+        assertTrue(b.makeMove(move("e7e5")))
+        s.updateQuietHistory(2, next, 256)
+        assertEquals(512, s.continuationScore(2, next))
+        b.unMakeMove()
+        b.unMakeMove()
+        assertTrue(b.makeMove(move("d2d4")))
+        assertTrue(b.makeMove(move("e7e5")))
+        assertEquals(256, s.continuationScore(2, next))
+        b.makeNullMove(3)
+        assertEquals(-1, s.previousContext(3, 2))
+        assertTrue(b.makeMove(move("b8c6")))
+        assertTrue(s.previousContext(4, 1) >= 0)
+        assertEquals(-1, s.previousContext(4, 2))
+        b.unMakeMove()
+        b.unMakeNullMove(3)
+    }
+
     @Test fun onePlyContinuationRewardsOnlyTheLearnedContext() {
         val s = Search()
         val b = s.engineBoard
