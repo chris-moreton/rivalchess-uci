@@ -9,6 +9,7 @@ import com.netsensia.rivalchess.config.BuildInfo;
 import com.netsensia.rivalchess.config.Uci;
 import com.netsensia.rivalchess.model.Colour;
 import com.netsensia.rivalchess.engine.search.Search;
+import com.netsensia.rivalchess.engine.search.StrengthParameters;
 import com.netsensia.rivalchess.exception.IllegalFenException;
 import com.netsensia.rivalchess.model.Board;
 import com.netsensia.rivalchess.model.util.FenUtils;
@@ -63,7 +64,7 @@ public class UCIController implements Runnable {
 
     public void processUCICommand(String s) {
         if (s.trim().length() != 0) {
-            String[] parts = s.split(" ");
+            String[] parts = s.trim().split("\\s+");
             if (parts.length > 0) {
                 if (parts[0].equals("bench")) {
                     waitForSearchToComplete();
@@ -103,21 +104,54 @@ public class UCIController implements Runnable {
     }
 
     private void handleIfSetOptionNameCommand(String[] parts) {
-        if (parts[1].equals("name")) {
+        if (parts.length >= 4 && parts[1].equals("name")) {
+            if (parts.length >= 5 && parts[3].equals("value") && setStrengthOption(parts[2], parts[4])) return;
             handleIfSetOptionNameClearHashCommand(parts);
             handleIfSetOptionHashValueCommand(parts);
             handleIfSetOptionOwnBookCommand(parts);
         }
     }
 
+    private boolean setStrengthOption(String name, String value) {
+        try {
+            if (name.equalsIgnoreCase("UCI_LimitStrength")) {
+                if (!value.equalsIgnoreCase("true") && !value.equalsIgnoreCase("false"))
+                    throw new IllegalArgumentException();
+                search.setLimitStrength(Boolean.parseBoolean(value));
+            } else if (name.equalsIgnoreCase("UCI_Elo")) {
+                search.setStrengthElo(Integer.parseInt(value));
+            } else if (name.equalsIgnoreCase("Rival_LimitParams")) {
+                if (value.equalsIgnoreCase("auto")) {
+                    search.setStrengthOverride(null);
+                } else {
+                    String[] fields = value.split(",", -1);
+                    if (fields.length != 3) throw new IllegalArgumentException();
+                    search.setStrengthOverride(new StrengthParameters(Integer.parseInt(fields[0]),
+                            Integer.parseInt(fields[1]), Integer.parseInt(fields[2])));
+                }
+            } else if (name.equalsIgnoreCase("Rival_LimitSeed")) {
+                int seed = Integer.parseInt(value);
+                if (seed < 0) throw new IllegalArgumentException();
+                search.setStrengthSeed(seed);
+            } else if (name.equalsIgnoreCase("Rival_MinMoveMs")) {
+                search.setStrengthDelayMillis(Integer.parseInt(value));
+            } else {
+                return false;
+            }
+        } catch (IllegalArgumentException ex) {
+            printStream.println("info string invalid value for " + name);
+        }
+        return true;
+    }
+
     private void handleIfSetOptionOwnBookCommand(String[] parts) {
-        if (parts[2].equals("OwnBook") && parts[3].equals("value")) {
+        if (parts.length >= 5 && parts[2].equals("OwnBook") && parts[3].equals("value")) {
             search.setUseOpeningBook(parts[4].equals("true"));
         }
     }
 
     private void handleIfSetOptionHashValueCommand(String[] parts) {
-        if (parts[2].equals("Hash") && parts[3].equals("value")) {
+        if (parts.length >= 5 && parts[2].equals("Hash") && parts[3].equals("value")) {
             search.setHashSizeMB(Integer.parseInt(parts[4]));
         }
     }
@@ -288,6 +322,12 @@ public class UCIController implements Runnable {
             printStream.println("id author Chris Moreton");
             printStream.println("option name Hash type spin default " + DEFAULT_HASHTABLE_SIZE_MB + " min 1 max 256");
             printStream.println("option name OwnBook type check default true");
+            printStream.println("option name UCI_LimitStrength type check default false");
+            printStream.println("option name UCI_Elo type spin default " + StrengthParameters.DEFAULT_ELO
+                    + " min " + StrengthParameters.MIN_ELO + " max " + StrengthParameters.MAX_ELO);
+            printStream.println("option name Rival_LimitParams type string default auto");
+            printStream.println("option name Rival_LimitSeed type spin default 1 min 0 max 2147483647");
+            printStream.println("option name Rival_MinMoveMs type spin default 40 min 0 max 2000");
             printStream.println("uciok");
         }
     }

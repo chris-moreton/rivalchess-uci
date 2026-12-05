@@ -61,6 +61,17 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     private var millisToThink = 0
     private var nodesToSearch = Long.MAX_VALUE
+    private var activeNodeLimit = Long.MAX_VALUE
+    private var searchUsesClock = true
+    @Volatile private var stopRequested = false
+
+    @Volatile var limitStrength = false
+    @Volatile var strengthElo = StrengthParameters.DEFAULT_ELO
+        set(value) { require(value in StrengthParameters.MIN_ELO..StrengthParameters.MAX_ELO); field = value }
+    @Volatile var strengthOverride: StrengthParameters? = null
+    @Volatile var strengthSeed = 1
+    @Volatile var strengthDelayMillis = 40
+        set(value) { require(value in 0..2000); field = value }
 
     @Volatile @JvmField
     var abortingSearch = true
@@ -69,7 +80,9 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     private var searchTargetEndTime: Long = 0
     private var searchEndTime: Long = 0
     private var lastInfoMillis = 0L
-    private var finalDepthToSearch = 1
+    private var configuredDepth: Int? = null
+    private val finalDepthToSearch: Int
+        get() = configuredDepth ?: if (searchUsesClock) 1 else MAX_SEARCH_DEPTH - 2
     var iterativeDeepeningDepth = 1
 
     var currentDepthZeroMove = 0
@@ -100,6 +113,15 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     fun go() {
         initSearchVariables()
+        if (limitStrength) {
+            val level = strengthOverride ?: StrengthParameters.forElo(strengthElo)
+            activeNodeLimit = minOf(activeNodeLimit, level.nodes.toLong())
+            searchUsesClock = false
+            limitedRootSearch(level, strengthSeed)
+            waitForPresentation(strengthDelayMillis)
+            setSearchComplete()
+            return
+        }
         if (isBookMoveAvailable()) return
         if (!engineBoard.isCheck(mover)) evalAtPly[0] = staticEvaluation(engineBoard.boardHashObject.probe(engineBoard))
         determineDrawnPositionsAndGenerateDepthZeroMoves()
@@ -107,6 +129,85 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         iterativeDeepening(1, Window(-Int.MAX_VALUE, Int.MAX_VALUE))
 
         setSearchComplete()
+    }
+
+    private fun limitedRootSearch(level: StrengthParameters, seed: Int) {
+        iterativeDeepeningDepth = 0
+        if (!engineBoard.isCheck(mover)) evalAtPly[0] = staticEvaluation(engineBoard.boardHashObject.probe(engineBoard))
+        determineDrawnPositionsAndGenerateDepthZeroMoves()
+        val initial = mutableListOf<ScoredRoot>()
+        for (packed in orderedMoves[0]) {
+            if (packed == 0) break
+            val move = moveNoScore(packed)
+            if (!engineBoard.makeMove(move)) continue
+            try {
+                // Establish a legal reply even for an immediate stop or an explicit one-node go.
+                if (currentPath.height == 0) currentPath.withMoveAndScore(move, 0)
+                if (enterNode()) break
+                val check = engineBoard.isCheck(mover)
+                val noReplies = engineBoard.isGameOver(terminalMoves)
+                val drawn = isDraw()
+                val score = when {
+                    noReplies && check -> VALUE_MATE - 1
+                    noReplies || drawn -> 0
+                    else -> -evaluate(engineBoard, evalAttacks) +
+                            staticExchangeEvaluator.quietSeeAfterMove(engineBoard, toSquare(move))
+                }
+                initial.add(ScoredRoot(move, score, noReplies || drawn))
+            } finally {
+                engineBoard.unMakeMove()
+            }
+        }
+        if (initial.isEmpty()) {
+            if (currentPath.height == 0) currentPath.score = if (engineBoard.isCheck(mover)) -VALUE_MATE else 0
+            return
+        }
+        var ranked = initial.sortedWith(rootRank)
+        currentPath.withMoveAndScore(ranked.first().move, ranked.first().score)
+        if (ranked.size == 1 || ranked.first().score == VALUE_MATE - 1 || ranked.all { it.terminal } || abortingSearch) return
+        if (level.temperature == 0 || level.candidates == 1) {
+            iterativeDeepening(1, Window(-Int.MAX_VALUE, Int.MAX_VALUE))
+            return
+        }
+
+        // A scout fail-low is a bound. Rank full-window child searches from one completed
+        // iteration only, discarding the entire partial iteration when the budget expires.
+        var completedDepth = 0
+        for (depth in 1..finalDepthToSearch) {
+            iterativeDeepeningDepth = depth
+            val next = ArrayList<ScoredRoot>(ranked.size)
+            for (candidate in ranked) {
+                if (candidate.terminal) {
+                    next.add(candidate)
+                    continue
+                }
+                check(engineBoard.makeMove(candidate.move))
+                try {
+                    val inCheck = engineBoard.isCheck(mover)
+                    val path = search(depth - 1, 1, -VALUE_MATE, VALUE_MATE, checkExtension(inCheck), inCheck)
+                    if (abortingSearch) break
+                    next.add(ScoredRoot(candidate.move, adjustedMateScore(-path.score)))
+                } finally {
+                    engineBoard.unMakeMove()
+                }
+            }
+            if (next.size != ranked.size) break
+            ranked = next.sortedWith(rootRank)
+            completedDepth = depth
+            if (ranked.first().score >= MATE_SCORE_START || ranked.all { it.terminal }) break
+        }
+        val choice = chooseRoot(ranked, level, seed, engineBoard.boardHashObject.key(engineBoard))
+        currentPath.withMoveAndScore(choice.move, choice.score)
+        iterativeDeepeningDepth = completedDepth
+    }
+
+    private fun waitForPresentation(millis: Int) {
+        if (millis == 0) return
+        val remaining = millis * 1_000_000L - (nanoTime() - searchStartTime)
+        workerLock.withLock {
+            var left = remaining
+            while (left > 0 && !quit && !stopRequested) left = stateChanged.awaitNanos(left)
+        }
     }
 
     private fun iterativeDeepening(depth: Int, aspirationWindow: Window) {
@@ -550,7 +651,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     }
 
     fun abortIfTimeIsUp(): Boolean {
-        if (nodes >= nodesToSearch || nanoTime() - searchTargetEndTime >= 0) abortingSearch = true
+        if (nodes >= activeNodeLimit || (searchUsesClock && nanoTime() - searchTargetEndTime >= 0)) abortingSearch = true
         return abortingSearch
     }
 
@@ -559,7 +660,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     internal fun enterNode(): Boolean {
         if (abortingSearch) return true
         nodes++
-        if (nodes >= nodesToSearch) abortingSearch = true
+        if (nodes >= activeNodeLimit) abortingSearch = true
         else if (nodes == 1L || nodes and 63L == 0L) abortIfTimeIsUp()
         return abortingSearch
     }
@@ -703,7 +804,12 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         inline get() = engineBoard.mover
 
     @Synchronized fun initSearchVariables() {
-        if (engineState != SearchState.REQUESTED) abortingSearch = false
+        if (engineState != SearchState.REQUESTED) {
+            abortingSearch = false
+            stopRequested = false
+        }
+        activeNodeLimit = nodesToSearch
+        searchUsesClock = true
         lastInfoMillis = 0L
         currentPath.reset()
         currentPath.move[0] = 0
@@ -743,7 +849,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     }
 
     fun setSearchDepth(searchDepth: Int) {
-        finalDepthToSearch = if (searchDepth < 0) 1 else searchDepth
+        configuredDepth = if (searchDepth < 0) 1 else searchDepth
     }
 
     val isSearching: Boolean
@@ -784,14 +890,17 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     fun startSearch() = workerLock.withLock {
         if (!quit) {
+            stopRequested = false
             abortingSearch = false
             engineState = SearchState.REQUESTED
             stateChanged.signalAll()
         }
     }
 
-    fun stopSearch() {
+    fun stopSearch() = workerLock.withLock {
+        stopRequested = true
         abortingSearch = true
+        stateChanged.signalAll()
     }
 
     fun stopAndWait() = workerLock.withLock {
