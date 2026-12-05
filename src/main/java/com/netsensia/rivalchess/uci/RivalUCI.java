@@ -32,6 +32,7 @@ public final class RivalUCI {
             System.out.println("perft depth " + depth + " nodes " + EngineDiagnostics.perft(board, depth));
             return;
         }
+        EngineDiagnostics.prepareUci();
         Search rivalSearch = new Search(System.out);
         int timeMultiple;
         if (args.length > 1 && args[0].equals("tm")) {

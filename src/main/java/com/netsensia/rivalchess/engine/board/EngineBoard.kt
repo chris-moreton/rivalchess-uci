@@ -11,7 +11,7 @@ import com.netsensia.rivalchess.model.*
 import com.netsensia.rivalchess.model.util.FenUtils.getBoardModel
 
 @ExperimentalUnsignedTypes
-class EngineBoard @JvmOverloads constructor(board: Board = getBoardModel(FEN_START_POS)) {
+class EngineBoard @JvmOverloads constructor(board: Board = getBoardModel(FEN_START_POS), initialHashMB: Int = DEFAULT_HASHTABLE_SIZE_MB) {
     @JvmField
     val engineBitboards = EngineBitboards()
 
@@ -61,7 +61,7 @@ class EngineBoard @JvmOverloads constructor(board: Board = getBoardModel(FEN_STA
         get() = getBitboard(BITBOARD_BK).countTrailingZeroBits()
 
     init {
-        boardHashObject.setHashSizeMB(DEFAULT_HASHTABLE_SIZE_MB)
+        boardHashObject.setHashSizeMB(initialHashMB)
         setBoard(board)
     }
 

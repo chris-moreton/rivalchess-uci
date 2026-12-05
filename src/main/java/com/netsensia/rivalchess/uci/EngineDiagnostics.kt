@@ -4,10 +4,31 @@ import com.netsensia.rivalchess.config.MAX_SEARCH_MILLIS
 import com.netsensia.rivalchess.engine.board.*
 import com.netsensia.rivalchess.engine.search.Search
 import com.netsensia.rivalchess.model.Board
+import com.netsensia.rivalchess.consts.FEN_START_POS
+import java.io.OutputStream
 import java.io.PrintStream
 
 object EngineDiagnostics {
     private const val BENCH_DEPTH = 5
+
+    /** Exercise the first search and its final UCI line before the GUI starts the clock.
+     * The disposable worker has its own board, history and 1 MiB hash and starts no thread. */
+    @JvmStatic
+    fun prepareUci() {
+        val sink = object : OutputStream() {
+            override fun write(b: Int) {}
+            override fun write(b: ByteArray, off: Int, len: Int) {}
+        }
+        PrintStream(sink).use { silent ->
+            val warm = Search(silent, Board.fromFen(FEN_START_POS), initialHashMB = 1)
+            warm.isUciMode = true
+            warm.useOpeningBook = false
+            warm.setSearchDepth(4)
+            warm.setNodesToSearch(1024)
+            warm.setMillisToThink(MAX_SEARCH_MILLIS)
+            warm.go()
+        }
+    }
 
     @JvmStatic
     fun bench(out: PrintStream) {

@@ -25,7 +25,8 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 @kotlin.ExperimentalUnsignedTypes
-class Search @JvmOverloads constructor(printStream: PrintStream = System.out, board: Board = getBoardModel(FEN_START_POS)) : Runnable {
+class Search @JvmOverloads constructor(printStream: PrintStream = System.out, board: Board = getBoardModel(FEN_START_POS),
+        initialHashMB: Int = DEFAULT_HASHTABLE_SIZE_MB) : Runnable {
 
     private val printStream: PrintStream
     private val evalAttacks = Attacks()
@@ -76,7 +77,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     var currentPath: SearchPath
     var isUciMode = false
 
-    val engineBoard = EngineBoard(board)
+    val engineBoard = EngineBoard(board, initialHashMB)
 
     var useOpeningBook = USE_INTERNAL_OPENING_BOOK
         set(useOpeningBook) {
