@@ -11,39 +11,52 @@ import com.netsensia.rivalchess.engine.board.EngineBoard
 import com.netsensia.rivalchess.model.Colour
 
 @kotlin.ExperimentalUnsignedTypes
-class Attacks(board: EngineBoard) {
-    val whitePawnsAttackBitboard = whitePawnAttacks(board.getBitboard(BITBOARD_WP))
-    val blackPawnsAttackBitboard = blackPawnAttacks(board.getBitboard(BITBOARD_BP))
-    val allBitboard = board.getBitboard(BITBOARD_ALL)
-    val whiteRooksAttackArray = attackList(allBitboard, board.getBitboard(BITBOARD_WR), ::rookAttacks, Colour.WHITE)
-    val whiteBishopsAttackArray = attackList(allBitboard, board.getBitboard(BITBOARD_WB), ::bishopAttacks, Colour.WHITE)
-    val whiteQueensAttackArray = attackList(allBitboard, board.getBitboard(BITBOARD_WQ), ::queenAttacks, Colour.WHITE)
-    val blackRooksAttackArray = attackList(allBitboard, board.getBitboard(BITBOARD_BR), ::rookAttacks, Colour.BLACK)
-    val blackBishopsAttackArray = attackList(allBitboard, board.getBitboard(BITBOARD_BB), ::bishopAttacks, Colour.BLACK)
-    val blackQueensAttackArray = attackList(allBitboard, board.getBitboard(BITBOARD_BQ), ::queenAttacks, Colour.BLACK)
+class Attacks internal constructor() {
+    constructor(board: EngineBoard) : this() { refresh(board) }
 
-    @JvmField
-    var blackPieceAttacksBitboard = 0L
-    @JvmField
-    var whitePieceAttacksBitboard = 0L
+    var whitePawnsAttackBitboard = 0L
+        private set
+    var blackPawnsAttackBitboard = 0L
+        private set
+    var allBitboard = 0L
+        private set
 
-    init {
+    // Two original sliders plus eight promotions and one end marker per list.
+    val whiteRooksAttackArray = LongArray(11)
+    val whiteBishopsAttackArray = LongArray(11)
+    val whiteQueensAttackArray = LongArray(11)
+    val blackRooksAttackArray = LongArray(11)
+    val blackBishopsAttackArray = LongArray(11)
+    val blackQueensAttackArray = LongArray(11)
+
+    @JvmField var blackPieceAttacksBitboard = 0L
+    @JvmField var whitePieceAttacksBitboard = 0L
+
+    internal fun refresh(board: EngineBoard) {
+        allBitboard = board.getBitboard(BITBOARD_ALL)
+        whitePawnsAttackBitboard = whitePawnAttacks(board.getBitboard(BITBOARD_WP))
+        blackPawnsAttackBitboard = blackPawnAttacks(board.getBitboard(BITBOARD_BP))
+        whitePieceAttacksBitboard = 0L
+        blackPieceAttacksBitboard = 0L
+        attackList(board.getBitboard(BITBOARD_WR), ::rookAttacks, Colour.WHITE, whiteRooksAttackArray)
+        attackList(board.getBitboard(BITBOARD_WB), ::bishopAttacks, Colour.WHITE, whiteBishopsAttackArray)
+        attackList(board.getBitboard(BITBOARD_WQ), ::queenAttacks, Colour.WHITE, whiteQueensAttackArray)
+        attackList(board.getBitboard(BITBOARD_BR), ::rookAttacks, Colour.BLACK, blackRooksAttackArray)
+        attackList(board.getBitboard(BITBOARD_BB), ::bishopAttacks, Colour.BLACK, blackBishopsAttackArray)
+        attackList(board.getBitboard(BITBOARD_BQ), ::queenAttacks, Colour.BLACK, blackQueensAttackArray)
         knightAttackList(board.getBitboard(BITBOARD_WN), Colour.WHITE)
         knightAttackList(board.getBitboard(BITBOARD_BN), Colour.BLACK)
     }
 
-    private inline fun attackList(allBitboard: Long, squaresBitboard: Long, pieceAttacksFn: (Long, Int) -> Long, colour: Colour): LongArray {
+    private inline fun attackList(pieces: Long, attacks: (Long, Int) -> Long, colour: Colour, list: LongArray) {
         var count = 0
-        val squareAttacks = longArrayOf(-1L,-1L,-1L,-1L)
-        applyToSquares(squaresBitboard) {
-            val attacksForSquare = pieceAttacksFn(allBitboard, it)
-            squareAttacks[count++] = attacksForSquare
-            if (colour == Colour.WHITE)
-                whitePieceAttacksBitboard = whitePieceAttacksBitboard or attacksForSquare else
-                blackPieceAttacksBitboard = blackPieceAttacksBitboard or attacksForSquare
-            if (count == 4) return@applyToSquares
+        applyToSquares(pieces) {
+            val mask = attacks(allBitboard, it)
+            list[count++] = mask
+            if (colour == Colour.WHITE) whitePieceAttacksBitboard = whitePieceAttacksBitboard or mask
+            else blackPieceAttacksBitboard = blackPieceAttacksBitboard or mask
         }
-        return squareAttacks
+        list[count] = -1L
     }
 
     private fun knightAttackList(squaresBitboard: Long, colour: Colour) {

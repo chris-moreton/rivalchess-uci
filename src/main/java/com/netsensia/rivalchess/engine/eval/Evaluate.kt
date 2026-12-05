@@ -9,16 +9,18 @@ import com.netsensia.rivalchess.engine.board.pawnValues
 import com.netsensia.rivalchess.model.Colour
 import com.netsensia.rivalchess.model.Square
 
-@JvmOverloads
 @kotlin.ExperimentalUnsignedTypes
-fun evaluate(board: EngineBoard): Int {
+fun evaluate(board: EngineBoard): Int = evaluate(board, Attacks())
+
+@kotlin.ExperimentalUnsignedTypes
+internal fun evaluate(board: EngineBoard, attacks: Attacks): Int {
 
     if (onlyKingsRemain(board)) return 0
 
     val materialDifference = materialDifferenceEval(board)
     val isEndGame = isEndGame(board)
 
-    val attacks = Attacks(board)
+    attacks.refresh(board)
 
     val whitePiecesInverted = (if (board.mover == Colour.WHITE) board.getBitboard(BITBOARD_FRIENDLY) else board.getBitboard(BITBOARD_ENEMY)).inv()
     val blackPiecesInverted = (if (board.mover == Colour.WHITE) board.getBitboard(BITBOARD_ENEMY) else board.getBitboard(BITBOARD_FRIENDLY)).inv()

@@ -4,6 +4,7 @@ import com.netsensia.rivalchess.config.*
 import com.netsensia.rivalchess.config.Uci
 import com.netsensia.rivalchess.consts.*
 import com.netsensia.rivalchess.engine.board.*
+import com.netsensia.rivalchess.engine.eval.Attacks
 import com.netsensia.rivalchess.engine.eval.evaluate
 import com.netsensia.rivalchess.engine.eval.materialDifferenceEval
 import com.netsensia.rivalchess.engine.eval.pieceValue
@@ -26,6 +27,7 @@ import java.util.*
 class Search @JvmOverloads constructor(printStream: PrintStream = System.out, board: Board = getBoardModel(FEN_START_POS)) : Runnable {
 
     private val printStream: PrintStream
+    private val evalAttacks = Attacks()
     val staticExchangeEvaluator: StaticExchangeEvaluator = StaticExchangeEvaluator()
 
     val moveOrderStatus = arrayOfNulls<MoveOrder>(MAX_TREE_DEPTH)
@@ -310,7 +312,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     }
 
     private fun canFutilityPrune(depthRemaining: Int, localLow: Int) =
-        depthRemaining in (1..3) && (evaluate(engineBoard) + FUTILITY_MARGIN[depthRemaining - 1] < localLow)
+        depthRemaining in (1..3) && (evaluate(engineBoard, evalAttacks) + FUTILITY_MARGIN[depthRemaining - 1] < localLow)
 
     private fun lateMoveReductions(legalMoveCount: Int, moveGivesCheck: Boolean, extended: Boolean, move: Int) =
         if (moveGivesCheck || extended || legalMoveCount < 4 ||
@@ -524,7 +526,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         if (quiescePly > 0 && isDraw()) return searchPath[ply].withScore(drawScore(isCheck))
         // if evaluate doesn't look like it will reach low, then it will stop calculating early and return
         // am incomplete value. Doesn't matter, because the score will become 'low' in a moment
-        searchPath[ply].score = if (isCheck) low else evaluate(engineBoard)
+        searchPath[ply].score = if (isCheck) low else evaluate(engineBoard, evalAttacks)
 
         if (depth == 0 || searchPath[ply].score >= high) return searchPath[ply]
 
