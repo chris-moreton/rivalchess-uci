@@ -35,6 +35,9 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     val mateKiller = IntArray(MAX_TREE_DEPTH)
     val killerMoves: Array<IntArray>
     val butterfly = Array(2) { IntArray(64 * 64) }
+    // Attacker (including colour), destination, and the captured piece type.
+    val captureHistory = IntArray(12 * 64 * 6)
+    private val searchedCaptures = Array(MAX_TREE_DEPTH) { IntArray(MAX_LEGAL_MOVES) }
     val orderingScores = Array(MAX_TREE_DEPTH) { IntArray(MAX_LEGAL_MOVES) }
     private val searchedQuiets = Array(MAX_TREE_DEPTH) { IntArray(MAX_LEGAL_MOVES) }
     val orderedMoves: Array<IntArray>
@@ -237,6 +240,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         val plyExtensions = checkExtend + threatExtend
 
         engineBoard.moveGenerator(orderedMoves[ply]).generateLegalMoves()
+        var captureCount = 0
         var quietCount = 0
         moveOrderStatus[ply] = MoveOrder.NONE
         var legalMoveCount = 0
@@ -291,6 +295,15 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                         updateQuietHistory(move, bonus)
                         for (i in 0 until quietCount) updateQuietHistory(searchedQuiets[ply][i], -bonus)
                     }
+                    val capture = captureIndex(move)
+                    if (capture >= 0) {
+                        val bonus = historyBonus(depthRemaining)
+                        captureHistory[capture] = gravity(captureHistory[capture], bonus)
+                        for (i in 0 until captureCount) {
+                            val tried = searchedCaptures[ply][i]
+                            captureHistory[tried] = gravity(captureHistory[tried], -bonus)
+                        }
+                    }
                     engineBoard.boardHashObject.storeHashMove(move, engineBoard, newPath.score, LOWER, depthRemaining, staticEval)
                     updateKillerMoves(engineBoard.getBitboard(BITBOARD_ENEMY), move, ply, newPath)
                     return searchPathPly.withMoveAndScore(move, newPath.score)
@@ -308,6 +321,10 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
                 engineBoard.unMakeMove()
                 if (isQuiet(move)) searchedQuiets[ply][quietCount++] = move
+                else {
+                    val capture = captureIndex(move)
+                    if (capture >= 0) searchedCaptures[ply][captureCount++] = capture
+                }
             }
         }
         if (abortingSearch) return SearchPath()
@@ -630,6 +647,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
     private fun setupHistoryMoveTable() {
         for (row in butterfly) row.fill(0)
+        captureHistory.fill(0)
     }
 
     fun setMillisToThink(millisToThink: Int) {

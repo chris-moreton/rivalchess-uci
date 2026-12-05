@@ -1,7 +1,7 @@
 package com.netsensia.rivalchess.engine.search
 
 import com.netsensia.rivalchess.consts.*
-import com.netsensia.rivalchess.engine.board.EngineBoard
+import com.netsensia.rivalchess.engine.eval.pieceValue
 import com.netsensia.rivalchess.engine.board.getScore
 import com.netsensia.rivalchess.engine.board.isCapture
 import com.netsensia.rivalchess.enums.MoveOrder
@@ -20,60 +20,49 @@ fun Search.getHighScoreMove(ply: Int, hashMove: Int): Int {
                 c++
             }
         }
-        moveOrderStatus[ply] = MoveOrder.CAPTURES
-        if (scoreFullWidthCaptures(ply) == 0) {
-            // no captures, so move to next stage
-            scoreFullWidthMoves(ply)
-            moveOrderStatus[ply] = MoveOrder.ALL
+        var i = 0
+        while (orderedMoves[ply][i] != 0) {
+            val move = orderedMoves[ply][i]
+            if (move != -1) orderingScores[ply][i] =
+                if (isQuiet(move)) quietOrderScore(ply, move) else tacticalScore(move)
+            ++i
         }
-    }
-    val move = if (moveOrderStatus[ply] == MoveOrder.ALL) pickRemaining(ply) else getHighestScoringMoveFromArray(orderedMoves[ply])
-    return if (move == 0 && moveOrderStatus[ply] === MoveOrder.CAPTURES) {
-        // if we had some captures but they are now used up...
-        scoreFullWidthMoves(ply)
         moveOrderStatus[ply] = MoveOrder.ALL
-        pickRemaining(ply)
-    } else move
-}
-
-@kotlin.ExperimentalUnsignedTypes
-fun Search.scoreFullWidthCaptures(ply: Int): Int {
-    var movesScored = 0
-    var i = -1
-    while (orderedMoves[ply][++i] != 0) {
-        if (orderedMoves[ply][i] != -1 && scoreCaptureMove(ply, i) > 0) movesScored++
     }
-    return movesScored
+    return pickRemaining(ply)
 }
 
 @kotlin.ExperimentalUnsignedTypes
-fun Search.scoreCaptureMove(ply: Int, i: Int): Int {
-    var score = 0
-    val toSquare = toSquare(orderedMoves[ply][i])
-    val move = moveNoScore(orderedMoves[ply][i])
-
-    if (move == mateKiller[ply]) score = 126
-    else if (isCapture(engineBoard, move)) staticExchangeEvaluator.staticExchangeEvaluation(engineBoard, move).also {
-        score = if (it > 0) (110 + (it / 100)) else if (it == 0) 107 else scoreLosingCapturesWithWinningHistory(engineBoard, ply, move, toSquare)
+internal fun Search.captureIndex(move: Int): Int {
+    val to = toSquare(move)
+    var victim = engineBoard.getBitboardTypeOfPieceOnSquare(to, engineBoard.mover.opponent())
+    if (victim == BITBOARD_NONE && (1L shl to) and engineBoard.getBitboard(BITBOARD_ENPASSANTSQUARE) == 0L) return -1
+    val attacker = engineBoard.getBitboardTypeOfPieceOnSquare(fromSquare(move), engineBoard.mover)
+    if (attacker == BITBOARD_NONE) return -1
+    if (victim == BITBOARD_NONE) {
+        if (attacker % 6 != BITBOARD_WP) return -1
+        victim = BITBOARD_WP
     }
-    else if (orderedMoves[ply][i] and PROMOTION_PIECE_TOSQUARE_MASK_FULL == PROMOTION_PIECE_TOSQUARE_MASK_QUEEN) score = 108
-
-    orderedMoves[ply][i] = move or ((127 - score).coerceAtLeast(0) shl 24)
-    return score
+    return (attacker * 64 + to) * 6 + victim % 6
 }
 
 @kotlin.ExperimentalUnsignedTypes
-private fun isCapture(board: EngineBoard, move: Int): Boolean {
-    val toSquare = toSquare(move)
-    return board.getBitboardTypeOfPieceOnSquare(toSquare, board.mover.opponent()) != BITBOARD_NONE ||
-            (1L shl toSquare and board.getBitboard(BITBOARD_ENPASSANTSQUARE) != 0L &&
-                    board.getBitboardTypeOfPieceOnSquare(fromSquare(move), board.mover) in arrayOf(BITBOARD_WP, BITBOARD_BP))
+internal fun Search.tacticalScore(move: Int): Int {
+    val index = captureIndex(move)
+    val victim = if (index >= 0) pieceValue(index % 6) else 0
+    val attacker = engineBoard.getBitboardTypeOfPieceOnSquare(fromSquare(move), engineBoard.mover)
+    val promotion = promotionPiece(move)
+    val gain = if (promotion == BITBOARD_NONE) 0 else pieceValue(promotion) - pieceValue(BITBOARD_WP)
+    val history = if (index >= 0) captureHistory[index] else 0
+    val band = if (staticExchangeEvaluator.staticExchangeEvaluation(engineBoard, move) >= 0) 1000000 else -1000000
+    return band + 16 * (victim + gain) - pieceValue(attacker) + history
 }
 
 @kotlin.ExperimentalUnsignedTypes
-fun Search.scoreLosingCapturesWithWinningHistory(board: EngineBoard, ply: Int, move: Int, toSquare: Int): Int {
-    val historyScore = historyScore(board.mover, fromSquare(move), toSquare)
-    return if (historyScore > 0) 1 else scoreKillerMoves(ply, move)
+internal fun Search.quietOrderScore(ply: Int, move: Int): Int {
+    val killer = scoreKillerMoves(ply, move)
+    return if (killer > 0) 100000 + killer else historyScore(engineBoard.mover, fromSquare(move), toSquare(move)) +
+            scorePieceSquareValues(fromSquare(move), toSquare(move))
 }
 
 @kotlin.ExperimentalUnsignedTypes
