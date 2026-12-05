@@ -11,8 +11,7 @@ import com.netsensia.rivalchess.engine.eval.pieceValue
 import com.netsensia.rivalchess.engine.eval.see.SeeBoard
 import com.netsensia.rivalchess.engine.eval.see.StaticExchangeEvaluator
 import com.netsensia.rivalchess.engine.eval.yCoordOfSquare
-import com.netsensia.rivalchess.engine.hash.isAlwaysReplaceHashTableEntryValid
-import com.netsensia.rivalchess.engine.hash.isHeightHashTableEntryValid
+import com.netsensia.rivalchess.engine.hash.TranspositionTable
 import com.netsensia.rivalchess.engine.type.EngineMove
 import com.netsensia.rivalchess.enums.MoveOrder
 import com.netsensia.rivalchess.enums.SearchState
@@ -396,28 +395,14 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     }
 
     private fun hashProbe(depthRemaining: Int, window: Window, bestPath: SearchPath): HashProbeResult {
-        val boardHash = engineBoard.boardHashObject
-        var hashMove = 0
-        val hashIndex = engineBoard.boardHashObject.getHashIndex(engineBoard)
-
-        if (USE_HEIGHT_REPLACE_HASH && isHeightHashTableEntryValid(depthRemaining, boardHash, hashIndex)) {
-            boardHash.setHashTableUseHeightVersion(hashIndex, boardHash.hashTableVersion)
-            hashMove = boardHash.useHeight(hashIndex + HASHENTRY_MOVE)
-            if (ADDITIONAL_HASHENTRY_VERIFICATION && hashMove != 0 && !verifyMove(hashMove)) hashMove = 0
-            val flag = boardHash.useHeight(hashIndex + HASHENTRY_FLAG)
-            val score = boardHash.useHeight(hashIndex + HASHENTRY_SCORE)
-
-            if (hashProbeResult(flag, score, window)) return HashProbeResult(hashMove, window, bestPath.withScore(score).withPath(hashMove))
+        val entry = engineBoard.boardHashObject.probe(engineBoard)
+        var hashMove = TranspositionTable.move(entry)
+        if (ADDITIONAL_HASHENTRY_VERIFICATION && hashMove != 0 && !verifyMove(hashMove)) hashMove = 0
+        if (entry != 0L && TranspositionTable.depth(entry) >= depthRemaining) {
+            val score = TranspositionTable.score(entry)
+            if (hashProbeResult(TranspositionTable.bound(entry), score, window))
+                return HashProbeResult(hashMove, window, bestPath.withScore(score).withPath(hashMove))
         }
-
-        if (USE_ALWAYS_REPLACE_HASH && hashMove == 0 && isAlwaysReplaceHashTableEntryValid(depthRemaining, boardHash, hashIndex)) {
-            hashMove = boardHash.ignoreHeight(hashIndex + HASHENTRY_MOVE)
-            if (ADDITIONAL_HASHENTRY_VERIFICATION && hashMove != 0 && !verifyMove(hashMove)) hashMove = 0
-            val flag = boardHash.ignoreHeight(hashIndex + HASHENTRY_FLAG)
-            val score = boardHash.ignoreHeight(hashIndex + HASHENTRY_SCORE)
-            if (hashProbeResult(flag, score, window)) return HashProbeResult(hashMove, window, bestPath.withScore(score).withPath(hashMove))
-        }
-
         return HashProbeResult(hashMove, window, null)
     }
 
@@ -505,7 +490,6 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     fun setBoard(board: Board) {
         engineBoard.setBoard(board)
         engineBoard.boardHashObject.incVersion()
-        engineBoard.boardHashObject.setHashTable()
     }
 
     fun clearHash() {

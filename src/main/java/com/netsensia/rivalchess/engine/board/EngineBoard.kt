@@ -69,7 +69,6 @@ class EngineBoard @JvmOverloads constructor(board: Board = getBoardModel(FEN_STA
         numMovesMade = 0
         halfMoveCount = board.halfMoveCount
         setEngineBoardVars(board)
-        boardHashObject.hashTableVersion = 0
         boardHashObject.initialiseHashCode(this)
     }
 

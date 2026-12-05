@@ -25,7 +25,7 @@ class HashBoundTest {
             val result = s.search(0, 1, low, high, 0, false)
             assertEquals(standPat, result.score)
             val hash = s.engineBoard.boardHashObject
-            assertEquals(flag, hash.useHeight(hash.getHashIndex(s.engineBoard) + HASHENTRY_FLAG))
+            assertEquals(flag, com.netsensia.rivalchess.engine.hash.TranspositionTable.bound(hash.probe(s.engineBoard)))
         }
     }
 

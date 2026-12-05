@@ -17,8 +17,9 @@ class UciHashTest {
         assertTrue(out.toString().contains("Hash type spin default $DEFAULT_HASHTABLE_SIZE_MB "))
         uci.processUCICommand("setoption name Hash value 1")
         val hash = s.engineBoard.boardHashObject
-        val index = hash.getHashIndex(s.engineBoard)
+        val index = hash.table.capacity
+        assertEquals(65536, index)
         uci.processUCICommand("position startpos")
-        assertEquals(index, hash.getHashIndex(s.engineBoard))
+        assertEquals(index, hash.table.capacity)
     }
 }
