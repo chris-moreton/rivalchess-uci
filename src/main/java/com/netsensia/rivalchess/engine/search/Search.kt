@@ -279,11 +279,16 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
             val quiet = isQuiet(move)
             val promotion = move and PROMOTION_PIECE_TOSQUARE_MASK_FULL != 0
             val reducible = depth >= 3 && searchedMoves > 0 && !isCheck && !promotion && (quiet || picker.pickingBadTacticals)
-            val history = if (!reducible) 0 else if (quiet) quietHistory(ply, move) else {
-                val index = captureIndex(move)
-                if (index >= 0) captureHistory[index] else 0
-            }
             val refutation = move == counter || move == killerMoves[ply][0] || move == killerMoves[ply][1] || move == mateKiller[ply]
+            val historyCandidate = quiet && scout && !refutation && depthRemaining in 1..3 && quietCount >= 3
+            val history = when {
+                quiet && (reducible || historyCandidate) -> quietHistory(ply, move)
+                reducible -> {
+                    val index = captureIndex(move)
+                    if (index >= 0) captureHistory[index] else 0
+                }
+                else -> 0
+            }
 
             if (engineBoard.makeMove(move)) {
                 legalMoveCount ++
@@ -297,7 +302,8 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                 val lateQuiet = scout && searchedMoves > 0 && searchPathPly.score > -MATE_SCORE_START &&
                         quiet && !moveGivesCheck && !wasPawnPush && move != highRankingMove && extensions == updatedExtensions
                 if (lateQuiet && (futileQuiet(depthRemaining, staticEval, localLow) ||
-                                (!refutation && tooManyQuiets(depthRemaining, quietCount, improving)))) {
+                                (!refutation && tooManyQuiets(depthRemaining, quietCount, improving)) ||
+                                (historyCandidate && poorQuietHistory(depthRemaining, history)))) {
                     engineBoard.unMakeMove()
                     continue
                 }

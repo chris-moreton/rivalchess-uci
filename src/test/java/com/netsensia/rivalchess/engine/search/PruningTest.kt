@@ -18,6 +18,15 @@ class PruningTest {
         initSearchVariables()
     }
 
+    @Test fun historyPruneNeedsNegativeEvidenceAtTheCurrentDepth() {
+        assertFalse(poorQuietHistory(1, 0))
+        assertFalse(poorQuietHistory(1, -384))
+        assertTrue(poorQuietHistory(1, -385))
+        assertFalse(poorQuietHistory(3, -1000))
+        assertTrue(poorQuietHistory(3, -1153))
+        assertFalse(poorQuietHistory(4, -8192))
+    }
+
     @Test fun quietBudgetCountsPreviouslySearchedQuietsAndProtectsImprovingNodes() {
         assertFalse(tooManyQuiets(1, 0, false))
         assertFalse(tooManyQuiets(1, 3, false))
