@@ -29,6 +29,19 @@ class SearchHashTest {
         assertEquals(0L, table.probe(0))
     }
 
+    @Test fun staticEvalIsIndependentOfScoreAndNeverLeaksAcrossKeys() {
+        val t = TranspositionTable().apply { resize(1) }
+        val stride = t.capacity.toLong()
+        t.store(0, 0, -9999, LOWER, 1, 0)
+        t.store(0, 0, 9999, UPPER, 2)
+        assertEquals(0, TranspositionTable.evaluation(t.probe(0)))
+        for (i in 1..4) t.store(i * stride, 0, 3, EXACT, 4)
+        assertEquals(TranspositionTable.NO_EVAL, TranspositionTable.evaluation(t.probe(4 * stride)))
+        t.store(4 * stride, 0, 123, LOWER, 6, -261)
+        assertEquals(-261, TranspositionTable.evaluation(t.probe(4 * stride)))
+        assertEquals(123, TranspositionTable.score(t.probe(4 * stride)))
+    }
+
     @Test fun positionKeysMatchAcrossMoveOrdersAndRespectRuleState() {
         fun key(vararg moves: String): Long {
             val board = EngineBoard(Board.fromFen(FEN_START_POS))

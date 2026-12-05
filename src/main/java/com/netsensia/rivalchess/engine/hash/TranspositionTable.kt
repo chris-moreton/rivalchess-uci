@@ -28,7 +28,7 @@ class TranspositionTable {
         return 0L
     }
 
-    fun store(key: Long, move: Int, score: Int, flag: Int, depth: Int) {
+    fun store(key: Long, move: Int, score: Int, flag: Int, depth: Int, staticEval: Int = NO_EVAL) {
         val base = bucket(key)
         var target = base
         var weakest = Int.MAX_VALUE
@@ -47,13 +47,17 @@ class TranspositionTable {
                 target = i
             }
         }
+        val eval = if (staticEval == NO_EVAL && slots[target] == key && slots[target + 1] != 0L)
+            evaluation(slots[target + 1]) else staticEval
         val compact = ((move ushr 16 and 63) shl 9) or (move and 511)
         slots[target] = key
         slots[target + 1] = compact.toLong() or ((score.toLong() and 65535) shl 16) or
-                ((depth.toLong() and 255) shl 48) or ((flag + 1).toLong() shl 56) or (generation.toLong() shl 58)
+                ((eval.toLong() and 65535) shl 32) or ((depth.toLong() and 255) shl 48) or ((flag + 1).toLong() shl 56) or (generation.toLong() shl 58)
     }
 
     companion object {
+        const val NO_EVAL = -32768
+        fun evaluation(entry: Long) = if (entry == 0L) NO_EVAL else (entry ushr 32).toShort().toInt()
         fun move(entry: Long) = (((entry ushr 9).toInt() and 63) shl 16) or (entry.toInt() and 511)
         fun score(entry: Long) = (entry ushr 16).toShort().toInt()
         fun depth(entry: Long) = (entry ushr 48).toByte().toInt()

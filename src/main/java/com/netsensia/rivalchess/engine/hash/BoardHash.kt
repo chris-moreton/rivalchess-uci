@@ -20,8 +20,8 @@ class BoardHash {
     }
 
     fun probe(board: EngineBoard) = table.probe(key(board))
-    fun storeHashMove(move: Int, board: EngineBoard, score: Int, flag: Int, height: Int) =
-        table.store(key(board), move, score, flag, height)
+    fun storeHashMove(move: Int, board: EngineBoard, score: Int, flag: Int, height: Int, staticEval: Int = TranspositionTable.NO_EVAL) =
+        table.store(key(board), move, score, flag, height, staticEval)
     fun clearHash() = table.clear()
     fun setHashSizeMB(mb: Int) = table.resize(mb)
     fun incVersion() = table.nextGeneration()

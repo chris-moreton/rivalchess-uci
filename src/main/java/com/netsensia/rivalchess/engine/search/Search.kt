@@ -201,7 +201,8 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
 
         val depthRemaining = depth + extensions / FRACTIONAL_EXTENSION_FULL
 
-        val hashProbeResult = hashProbe(depthRemaining, Window(low, high), searchPathPly)
+        val entry = engineBoard.boardHashObject.probe(engineBoard)
+        val hashProbeResult = hashProbe(entry, depthRemaining, Window(low, high), searchPathPly)
         if (hashProbeResult.bestPath != null) return searchPathPly
 
         var localLow = hashProbeResult.window.low
@@ -210,7 +211,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         val checkExtend = checkExtension(isCheck)
 
         var hashFlag = UPPER
-        if (depthRemaining <= 0) return finalPath(ply, localLow, localHigh, isCheck)
+        if (depthRemaining <= 0) return finalPath(ply, localLow, localHigh, isCheck, entry)
 
         val highRankingMove = highRankingMove(hashProbeResult.move, depthRemaining, depth, ply, localLow, localHigh, extensions, isCheck)
 
@@ -230,7 +231,8 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
             }
         }
 
-        val canFutilityPrune = canFutilityPrune(depthRemaining, localLow)
+        val staticEval = if (depthRemaining in 1..3) staticEvaluation(entry) else TranspositionTable.NO_EVAL
+        val canFutilityPrune = depthRemaining in 1..3 && staticEval + FUTILITY_MARGIN[depthRemaining - 1] < localLow
         val plyExtensions = checkExtend + threatExtend
 
         engineBoard.moveGenerator(orderedMoves[ply]).generateLegalMoves()
@@ -284,7 +286,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                 if (newPath.score >= localHigh) {
                     updateHistoryMoves(engineBoard.mover.opponent(), move, depthRemaining, true)
                     engineBoard.unMakeMove()
-                    engineBoard.boardHashObject.storeHashMove(move, engineBoard, newPath.score, LOWER, depthRemaining)
+                    engineBoard.boardHashObject.storeHashMove(move, engineBoard, newPath.score, LOWER, depthRemaining, staticEval)
                     updateKillerMoves(engineBoard.getBitboard(BITBOARD_ENEMY), move, ply, newPath)
                     return searchPathPly.withMoveAndScore(move, newPath.score)
                 }
@@ -306,15 +308,17 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         if (abortingSearch) return SearchPath()
         if (legalMoveCount == 0) {
             searchPathPly.withScore(if (engineBoard.isCheck(mover)) -VALUE_MATE else 0)
-            engineBoard.boardHashObject.storeHashMove(0, engineBoard, searchPathPly.score, EXACT, MAX_SEARCH_DEPTH)
+            engineBoard.boardHashObject.storeHashMove(0, engineBoard, searchPathPly.score, EXACT, MAX_SEARCH_DEPTH, staticEval)
         } else {
-            engineBoard.boardHashObject.storeHashMove(bestMoveForHash, engineBoard, searchPathPly.score, hashFlag, depthRemaining)
+            engineBoard.boardHashObject.storeHashMove(bestMoveForHash, engineBoard, searchPathPly.score, hashFlag, depthRemaining, staticEval)
         }
         return searchPathPly
     }
 
-    private fun canFutilityPrune(depthRemaining: Int, localLow: Int) =
-        depthRemaining in (1..3) && (evaluate(engineBoard, evalAttacks) + FUTILITY_MARGIN[depthRemaining - 1] < localLow)
+    private fun staticEvaluation(entry: Long): Int {
+        val cached = TranspositionTable.evaluation(entry)
+        return if (cached != TranspositionTable.NO_EVAL) cached else evaluate(engineBoard, evalAttacks)
+    }
 
     private fun lateMoveReductions(legalMoveCount: Int, moveGivesCheck: Boolean, extended: Boolean, move: Int) =
         if (moveGivesCheck || extended || legalMoveCount < 4 ||
@@ -394,8 +398,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         return noKingCapture && correctSideToMove
     }
 
-    private fun hashProbe(depthRemaining: Int, window: Window, bestPath: SearchPath): HashProbeResult {
-        val entry = engineBoard.boardHashObject.probe(engineBoard)
+    private fun hashProbe(entry: Long, depthRemaining: Int, window: Window, bestPath: SearchPath): HashProbeResult {
         var hashMove = TranspositionTable.move(entry)
         if (ADDITIONAL_HASHENTRY_VERIFICATION && hashMove != 0 && !verifyMove(hashMove)) hashMove = 0
         if (entry != 0L && TranspositionTable.depth(entry) >= depthRemaining) {
@@ -415,11 +418,12 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         return window.low >= window.high
     }
 
-    private fun finalPath(ply: Int, low: Int, high: Int, isCheck: Boolean): SearchPath {
-        val bestPath = quiesce(MAX_QUIESCE_DEPTH - 1, ply, 0, low, high, isCheck)
+    private fun finalPath(ply: Int, low: Int, high: Int, isCheck: Boolean, entry: Long): SearchPath {
+        val staticEval = if (isCheck) TranspositionTable.NO_EVAL else staticEvaluation(entry)
+        val bestPath = quiesce(MAX_QUIESCE_DEPTH - 1, ply, 0, low, high, isCheck, staticEval)
         if (abortingSearch) return bestPath
         val hashFlag = if (bestPath.score <= low) UPPER else if (bestPath.score >= high) LOWER else EXACT
-        engineBoard.boardHashObject.storeHashMove(0, engineBoard, bestPath.score, hashFlag, 0)
+        engineBoard.boardHashObject.storeHashMove(0, engineBoard, bestPath.score, hashFlag, 0, staticEval)
         return bestPath
     }
 
@@ -500,14 +504,13 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         engineBoard.boardHashObject.clearHash()
     }
 
-    private fun quiesce(depth: Int, ply: Int, quiescePly: Int, low: Int, high: Int, isCheck: Boolean): SearchPath {
+    private fun quiesce(depth: Int, ply: Int, quiescePly: Int, low: Int, high: Int, isCheck: Boolean, staticEval: Int = TranspositionTable.NO_EVAL): SearchPath {
         if (enterNode()) return SearchPath()
 
         searchPath[ply].height = 0
         if (quiescePly > 0 && isDraw()) return searchPath[ply].withScore(drawScore(isCheck))
-        // if evaluate doesn't look like it will reach low, then it will stop calculating early and return
-        // am incomplete value. Doesn't matter, because the score will become 'low' in a moment
-        searchPath[ply].score = if (isCheck) low else evaluate(engineBoard, evalAttacks)
+        searchPath[ply].score = if (isCheck) low else if (staticEval != TranspositionTable.NO_EVAL)
+            staticEval else evaluate(engineBoard, evalAttacks)
 
         if (depth == 0 || searchPath[ply].score >= high) return searchPath[ply]
 
