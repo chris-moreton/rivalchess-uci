@@ -190,6 +190,7 @@ open class UCIController(private val search: Search, private val timeMultiple: I
     }
 
     private fun go(args: List<String>) {
+        val receivedAt = search.nanoTime()
         val values = mutableMapOf<String, Long>()
         var filter: MutableSet<String>? = null
         var i = 0
@@ -218,19 +219,19 @@ open class UCIController(private val search: Search, private val timeMultiple: I
         val side = if (search.mover == Colour.WHITE) "w" else "b"
         val remaining = values["${side}time"]?.coerceAtMost(Int.MAX_VALUE.toLong())
         val moveMs = values["movetime"]?.coerceAtMost(Int.MAX_VALUE.toLong())?.times(timeMultiple.coerceAtLeast(1))
-        val allowance = when {
-            moveMs != null -> moveMs
-            remaining != null -> {
-                val mtg = (values["movestogo"] ?: 0).let { if (it > 0) it else 120L }
-                // Keep the existing clock allocator and its separate game-clock safety margin.
-                (remaining / mtg + (values["${side}inc"] ?: 0).coerceAtMost(Int.MAX_VALUE.toLong()) -
-                    Uci.UCI_TIMER_SAFTEY_MARGIN_MILLIS.value).coerceAtMost(remaining)
-            }
-            else -> null
-        }
         val infinite = "infinite" in args
+        val clock = if (moveMs == null && remaining != null && !infinite) {
+            val increment = (values["${side}inc"] ?: 0).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+            val horizon = (values["movestogo"] ?: 0).coerceAtMost(50).toInt()
+            ClockBudget.allocate(remaining.toInt(), increment, horizon)
+        } else null
+        val allowance = moveMs?.coerceAtMost(Int.MAX_VALUE.toLong()) ?: clock?.hard
+        val hardMs = when {
+            remaining != null && clock != null -> minOf(clock.hard, (remaining - overhead).coerceAtLeast(0))
+            else -> allowance?.let { (it - overhead).coerceAtLeast(1) }
+        }
         val job = UciSearchRequest(allowed, mate, multiPV, wdl, ponder, analyse, infinite, "ponder" in args,
-            allowance?.coerceIn(0, Int.MAX_VALUE.toLong())?.let { (it - overhead).coerceAtLeast(1) }, System.nanoTime())
+            hardMs, if (clock != null) receivedAt else search.nanoTime(), clock)
         search.setSearchDepth(depth)
         search.setNodesToSearch(values["nodes"]?.coerceAtLeast(1) ?: Long.MAX_VALUE)
         search.setMillisToThink(if (infinite || allowance == null) MAX_SEARCH_MILLIS else allowance.coerceIn(1, Int.MAX_VALUE.toLong()).toInt())

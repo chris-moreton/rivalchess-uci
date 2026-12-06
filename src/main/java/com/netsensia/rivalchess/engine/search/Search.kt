@@ -260,18 +260,18 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
             if (abortingSearch || paths.isEmpty()) break
             val ranked = paths.sortedWith(compareByDescending<SearchPath> { it.score }.thenBy { it.move[0] })
             job.lines = ranked
-            job.completedDepth = depth
             val choice = if (level == null) ranked.first() else {
                 val picked = chooseRoot(ranked.map { ScoredRoot(it.move[0], it.score) }, level, strengthSeed,
                     engineBoard.boardHashObject.key(engineBoard))
                 ranked.first { it.move[0] == picked.move }
             }
             currentPath.setPath(choice)
+            val softStop = job.finishIteration(depth, currentMove, currentPath.score, searchUsesClock, nanoTime)
             if (searchDuration - lastInfoMillis >= Uci.UCI_TIMER_INTERVAL_MILLIS.value) {
                 UciSearchInfo.publish(this, printStream, false)
                 lastInfoMillis = searchDuration
             }
-            if (ranked.first().score > MATE_SCORE_START) break
+            if (softStop || ranked.first().score > MATE_SCORE_START) break
             moves = ranked.map { it.move[0] }
         }
         iterativeDeepeningDepth = job.completedDepth
@@ -289,16 +289,14 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     private fun iterativeDeepening(depth: Int, aspirationWindow: Window) {
         iterativeDeepeningDepth = depth
         val newWindow = aspirationSearch(depth, aspirationWindow.low, aspirationWindow.high, 1)
-        if (!abortingSearch) uciRequest?.let {
-            it.completedDepth = depth
-            it.completedMove = currentMove
-            it.completedScore = currentPath.score
-        }
+        val softStop = !abortingSearch && uciRequest?.finishIteration(
+            depth, currentMove, currentPath.score, searchUsesClock, nanoTime) == true
         reorderDepthZeroMoves()
         if (isUciMode && !abortingSearch && searchDuration - lastInfoMillis >= Uci.UCI_TIMER_INTERVAL_MILLIS.value) {
             UciSearchInfo.publish(this, printStream, false)
             lastInfoMillis = searchDuration
         }
+        if (softStop) return
         if (!abortingSearch && currentPath.score >= MATE_SCORE_START) {
             val matePath = solveForMate(engineBoard, VALUE_MATE - currentPath.score)
             if (matePath != null) currentPath.setPath(matePath)
