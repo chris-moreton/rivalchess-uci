@@ -94,16 +94,28 @@ internal object UciSearchInfo {
         }
         var depth = search.iterativeDeepeningDepth
         var path = search.currentPath
+        var bound = ""
         if (final && search.abortingSearch && job != null) {
-            // The native worker can choose a move in an unfinished iteration. Only attach
-            // an exact score if a completed iteration scored the same move.
-            scored = scored && job.completedMove == search.currentMove
-            depth = job.completedDepth
-            if (scored) path = SearchPath().withScore(job.completedScore)
+            when {
+                scored && job.completedMove == search.currentMove -> {
+                    depth = job.completedDepth
+                    path = SearchPath().withScore(job.completedScore)
+                }
+                scored && job.boundMove != 0 && job.boundMove == search.currentMove -> {
+                    // This child finished; another root move might have done better.
+                    depth = job.boundDepth
+                    path = SearchPath().withScore(job.boundScore)
+                    bound = "lowerbound"
+                }
+                else -> {
+                    depth = job.completedDepth
+                    scored = false
+                }
+            }
         } else if (final && job != null && depth == 0 && search.nodes == 0L) {
             scored = false // Opening book has no search score.
         }
-        emit(search, out, path, pv, depth, 1, scored = scored)
+        emit(search, out, path, pv, depth, 1, bound = bound, scored = scored)
         if (final) best(out, pv, job?.suggestPonder == true)
     }
 

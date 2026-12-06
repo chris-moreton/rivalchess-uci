@@ -42,6 +42,11 @@ internal class UciSearchRequest(
     // Worker-owned, with no state carried from a preceding position.
     var selDepth = 0
     var nextProgress = now + 1_000_000_000L
+    // A finished root child that raised alpha inside the window. Remaining siblings
+    // can improve on its score even if a stop prevents a full iteration.
+    var boundMove = 0
+    var boundDepth = 0
+    var boundScore = 0
     var completedMove = 0
     var completedScore = 0
     var completedDepth = 0

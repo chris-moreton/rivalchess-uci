@@ -367,6 +367,11 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                         myLow = newPath.score
                         useScoutSearch = useScoutSearch(depth, extensions)
                         currentPath.setPath(bestPath)
+                        uciRequest?.let {
+                            it.boundMove = move
+                            it.boundScore = newPath.score
+                            it.boundDepth = depth
+                        }
                     }
                 }
                 depthZeroMoveScores[numMoves] = newPath.score

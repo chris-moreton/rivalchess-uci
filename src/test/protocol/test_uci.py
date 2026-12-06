@@ -118,6 +118,17 @@ def exercise(d):
     d.option("Ponder", "true")
     d.option("UCI_ShowWDL", "true")
     d.send("ucinewgame")
+    d.pos()
+    d.send("go nodes 1")
+    line = d.finish()[-2]
+    assert " score " not in line and " nodes 1 " in line and " time " in line and " nps " in line
+    d.send("ucinewgame")
+    d.pos()
+    d.send("go nodes 32")
+    lines = d.finish()
+    assert re.search(r" score cp -?\d+ lowerbound ", lines[-2])
+    assert " nodes 32 " in lines[-2] and lines[-2].split(" pv ")[1].split()[0] == lines[-1].split()[1]
+    d.send("ucinewgame")
     d.pos(moves=["e2e4", "e7e5"])
     for bad in ("position fen x", "position fen 8/8/8/8/8/8/8/8 w - - 0 1",
                 "position startpos moves d2d4 a9a1", "position startpos moves d2d4 e2e4"):
