@@ -167,8 +167,14 @@ def exercise(d):
     d.send("go searchmoves h2h4 a2a4")
     limited = d.finish({"h2h4", "a2a4"})
     assert re.search(r" nodes 256 ", limited[-2])
-    d.option("UCI_LimitStrength", "false")
     d.option("Rival_LimitParams", "auto")
+    for elo, budget in [(1400, 512), (1600, 1065), (2600, 48120)]:
+        d.option("UCI_Elo", str(elo))
+        d.send("ucinewgame")
+        d.pos()
+        d.send("go nodes 262144")
+        assert f" nodes {budget} " in d.finish()[-2]
+    d.option("UCI_LimitStrength", "false")
     d.pos("7k/8/5KQ1/8/8/8/8/8 w - - 0 1")
     d.send("go mate 1")
     line = d.finish()

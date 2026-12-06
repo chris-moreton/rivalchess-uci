@@ -18,42 +18,40 @@ data class StrengthParameters(val nodes: Int, val temperature: Int, val candidat
         const val MAX_ELO = 2800
         const val DEFAULT_ELO = 1600
 
-        // Internal ladder anchor pending an external rating reference.
-        private const val PURE_256_ELO = 1200
-        private data class Knot(val offset: Int, val profile: StrengthParameters)
-        private fun knot(offset: Int, nodes: Int, temperature: Int = 0, candidates: Int = 1) =
-            Knot(offset, StrengthParameters(nodes, temperature, candidates))
+        private data class Knot(val elo: Int, val profile: StrengthParameters)
+        private fun knot(elo: Int, nodes: Int, temperature: Int = 0, candidates: Int = 1) =
+            Knot(elo, StrengthParameters(nodes, temperature, candidates))
 
-        // Offsets in self-play Elo relative to pure 256. Report 23 fits the noisy arm.
-        private val weak = listOf(knot(-808, 256, 220, 12), knot(-647, 384, 180, 10),
-            knot(-496, 640, 140, 8), knot(-374, 1024, 100, 7), knot(-226, 2048, 75, 6),
-            knot(-120, 2538, 67, 5), knot(-64, 3174, 59, 5))
-        private val pure = listOf(knot(0, 256), knot(200, 512), knot(391, 1024),
-            knot(549, 2048), knot(736, 4096), knot(921, 8192), knot(1102, 16384),
-            knot(1298, 32768), knot(1482, 65536), knot(1689, 131072))
+        // Public Rival Elo, anchored against Stockfish 18 at 1400–1600 (NET-2092).
+        // The two outer knots bracket the supported 400–2800 interval for interpolation.
+        private val weak = listOf(knot(392, 256, 220, 12), knot(553, 384, 180, 10),
+            knot(704, 640, 140, 8), knot(826, 1024, 100, 7), knot(974, 2048, 75, 6),
+            knot(1080, 2538, 67, 5), knot(1136, 3174, 59, 5))
+        private val pure = listOf(knot(1200, 256), knot(1400, 512), knot(1591, 1024),
+            knot(1749, 2048), knot(1936, 4096), knot(2121, 8192), knot(2302, 16384),
+            knot(2498, 32768), knot(2682, 65536), knot(2889, 131072))
 
         /** Resolve a level for a game. The selector seed is independent of the move-error seed.
          * The one-argument form uses seed zero for a reproducible profile preview. */
         @JvmStatic @JvmOverloads fun forElo(elo: Int, selectorSeed: Int = 0): StrengthParameters {
             require(elo in MIN_ELO..MAX_ELO)
             require(selectorSeed >= 0)
-            val offset = elo - PURE_256_ELO
-            if (offset <= weak.last().offset) return interpolate(offset, weak)
-            if (offset >= 0) return interpolate(offset, pure)
+            if (elo <= weak.last().elo) return interpolate(elo, weak)
+            if (elo >= pure.first().elo) return interpolate(elo, pure)
 
             // The 64-point seam uses the high six bits of report 22's unsigned SHA-256 draw.
             val input = "NET-2092/22/seam/$selectorSeed".toByteArray(Charsets.US_ASCII)
             val slot = (MessageDigest.getInstance("SHA-256").digest(input)[0].toInt() and 255) ushr 2
-            return if (slot < offset - weak.last().offset) pure.first().profile else weak.last().profile
+            return if (slot < elo - weak.last().elo) pure.first().profile else weak.last().profile
         }
 
-        private fun interpolate(offset: Int, knots: List<Knot>): StrengthParameters {
-            val upper = knots.indexOfFirst { it.offset >= offset }
+        private fun interpolate(elo: Int, knots: List<Knot>): StrengthParameters {
+            val upper = knots.indexOfFirst { it.elo >= elo }
             if (upper < 0) return knots.last().profile
             val hi = knots[upper]
-            if (upper == 0 || hi.offset == offset) return hi.profile
+            if (upper == 0 || hi.elo == elo) return hi.profile
             val lo = knots[upper - 1]
-            val t = (offset - lo.offset).toDouble() / (hi.offset - lo.offset)
+            val t = (elo - lo.elo).toDouble() / (hi.elo - lo.elo)
             val a = lo.profile
             val b = hi.profile
             return StrengthParameters(
