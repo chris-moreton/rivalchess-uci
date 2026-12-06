@@ -17,6 +17,25 @@ import org.junit.Test
 internal class SeeBoardTest {
 
     @Test
+    fun recapturesRespectKingSafetyWithTheCurrentOccupancy() {
+        fun expect(fen: String, target: String, move: String?) {
+            val board = SeeBoard(EngineBoard(getBoardModel(fen)))
+            val square = getEngineMoveFromSimpleAlgebraic(target + target).compact and 63
+            val expected = move?.let { getEngineMoveFromSimpleAlgebraic(it).compact } ?: 0
+            assertEquals(fen, expected, board.getLvaCaptureMove(square))
+        }
+        expect("4k3/4n3/8/3B4/8/8/8/K3R3 b - - 0 1", "d5", null)
+        // Skip the pinned knight and try the second knight of the same value.
+        expect("4k3/2n1n3/8/3B4/8/8/8/K3R3 b - - 0 1", "d5", "c7d5")
+        expect("4k3/4r3/8/4B3/8/8/8/K3R3 b - - 0 1", "e5", "e7e5")
+        expect("5k2/4b3/8/2B5/8/8/8/K7 b - - 0 1", "c5", "e7c5")
+        // Capturing the checker may uncover a second defender on the same ray.
+        expect("7k/6R1/8/8/8/8/8/K5R1 b - - 0 1", "g7", null)
+        expect("7k/6R1/8/8/8/8/8/K7 b - - 0 1", "g7", "h8g7")
+        expect("k3r3/8/8/8/3b4/8/4N3/4K3 w - - 0 1", "d4", null)
+    }
+
+    @Test
     fun makeMove() {
         val engineBoard = EngineBoard(getBoardModel(FEN_START_POS))
         val seeBoard = SeeBoard(engineBoard)

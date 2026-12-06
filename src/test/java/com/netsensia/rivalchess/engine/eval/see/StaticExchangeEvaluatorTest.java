@@ -53,7 +53,8 @@ public class StaticExchangeEvaluatorTest extends TestCase {
         assertSeeScore("2rr3k/pp3pp1/1nnqbN1p/3pN3/1PpP4/2P3Q1/P1B4P/R4RK1 b - b3 0 1", "c4b3", 0);
 
         assertSeeScore("2rr1q1k/pp3pp1/1nn1b2p/3pN2N/2pP4/2P3Q1/PPB4P/R4RK1 w - - 2 2", "g3g7", pieceValue(BITBOARD_WP) - pieceValue(BITBOARD_WN));
-        assertSeeScore("2rr1q2/pp3ppk/1nn1b1Np/3p3N/2pP4/2P3Q1/PPB4P/R4RK1 w - - 4 3", "g6f8", pieceValue(BITBOARD_WQ) - pieceValue(BITBOARD_WN));
+        // Nxf8 uncovers Bc2-h7. Rxf8 would leave the black king in check.
+        assertSeeScore("2rr1q2/pp3ppk/1nn1b1Np/3p3N/2pP4/2P3Q1/PPB4P/R4RK1 w - - 4 3", "g6f8", pieceValue(BITBOARD_WQ));
         assertSeeScore("3r3r/ppk2ppp/3q4/2b5/2P2Bn1/3R1Q2/P4PPP/5RK1 w - - 0 5", "d3d6", pieceValue(BITBOARD_WQ) - pieceValue(BITBOARD_WR));
 
     }
