@@ -123,11 +123,62 @@ class LimitedStrengthTest {
         assertNull(s.strengthOverride)
         uci.processUCICommand("setoption name UCI_Elo value 900")
         assertEquals(900, s.strengthElo)
-        val profiles = (400..2800).map { StrengthParameters.forElo(it) }
-        assertTrue(profiles.zipWithNext().all { (a,b) ->
-            a.nodes <= b.nodes && a.temperature >= b.temperature && a.candidates >= b.candidates })
         uci.processUCICommand("setoption name UCI_LimitStrength value false")
         assertFalse(s.limitStrength)
+    }
+
+    @Test fun calibratedKnotsAndInterpolationRespectBothSearchModes() {
+        val levels = mapOf(
+            400 to StrengthParameters(261, 218, 12), 553 to StrengthParameters(384, 180, 10),
+            600 to StrengthParameters(450, 168, 9), 704 to StrengthParameters(640, 140, 8),
+            800 to StrengthParameters(926, 109, 7), 826 to StrengthParameters(1024, 100, 7),
+            974 to StrengthParameters(2048, 75, 6), 1000 to StrengthParameters(2159, 73, 6),
+            1080 to StrengthParameters(2538, 67, 5), 1136 to StrengthParameters(3174, 59, 5),
+            1200 to StrengthParameters(256, 0, 1), 1400 to StrengthParameters(512, 0, 1),
+            1591 to StrengthParameters(1024, 0, 1), 1600 to StrengthParameters(1065, 0, 1),
+            2800 to StrengthParameters(97293, 0, 1))
+        for ((elo, expected) in levels) assertEquals(expected, StrengthParameters.forElo(elo))
+        for (band in listOf(400..1136, 1200..2800)) {
+            val profiles = band.map { StrengthParameters.forElo(it) }
+            assertTrue(profiles.zipWithNext().all { (a,b) ->
+                a.nodes <= b.nodes && a.temperature >= b.temperature && a.candidates >= b.candidates })
+        }
+    }
+
+    @Test fun seamDrawIsNestedAndMatchesTheReferencePerGameSelector() {
+        val weak = StrengthParameters(3174, 59, 5)
+        val pure = StrengthParameters(256, 0, 1)
+        // First six SHA-256 bits from the independent report-22 selector.
+        for ((seed, slot) in listOf(0 to 37, 2 to 16, 8 to 7, 9 to 1, 6 to 55)) {
+            for (elo in 1136..1200) {
+                val expected = if (elo - 1136 > slot) pure else weak
+                assertEquals(expected, StrengthParameters.forElo(elo, seed))
+            }
+        }
+    }
+
+    @Test fun automaticGameKeepsItsProfileAndExplicitSelectorReplaysAcrossGames() {
+        val s = engine(StrengthParameters(256, 0, 1))
+        s.strengthOverride = null
+        s.strengthElo = 1168
+        fun nodes(): Long {
+            s.go()
+            return s.nodes
+        }
+        val original = nodes()
+        assertTrue(original in setOf(256L, 3174L))
+        s.strengthSeed = 908
+        assertEquals(original, nodes())
+        for (seed in listOf(2, 0)) {
+            s.strengthSeamSeed = seed
+            val expected = if (seed == 2) 256L else 3174L
+            assertEquals(expected, nodes())
+            s.strengthSeamSeed = -1
+            assertEquals(original, nodes())
+        }
+        s.strengthSeamSeed = 2
+        s.newGame()
+        assertEquals(256L, nodes())
     }
 
     @Test fun presentationWaitCanBeStoppedWithoutRepeatingTheMove() {

@@ -79,6 +79,7 @@ open class UCIController(private val search: Search, private val timeMultiple: I
             "Move Overhead type spin default 50 min 0 max 5000", "UCI_LimitStrength type check default false",
             "UCI_Elo type spin default ${StrengthParameters.DEFAULT_ELO} min ${StrengthParameters.MIN_ELO} max ${StrengthParameters.MAX_ELO}",
             "Rival_LimitParams type string default auto", "Rival_LimitSeed type spin default 1 min 0 max 2147483647",
+            "Rival_SeamSeed type spin default -1 min -1 max 2147483647",
             "Rival_MinMoveMs type spin default 40 min 0 max 2000")) out.println("option name $option")
         out.println("uciok")
     }
@@ -117,6 +118,7 @@ open class UCIController(private val search: Search, private val timeMultiple: I
                     search.strengthOverride = params
                 }
                 "rival_limitseed" -> { val seed = spin(0..Int.MAX_VALUE); waitForSearchToComplete(); search.strengthSeed = seed }
+                "rival_seamseed" -> { val seed = spin(-1..Int.MAX_VALUE); waitForSearchToComplete(); search.strengthSeamSeed = seed }
                 "rival_minmovems" -> { val ms = spin(0..2000); waitForSearchToComplete(); search.strengthDelayMillis = ms }
                 "uci_opponent", "uci_engineabout" -> Unit
                 else -> diagnostic("unknown option")

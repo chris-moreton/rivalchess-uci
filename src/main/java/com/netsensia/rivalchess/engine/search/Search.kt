@@ -72,6 +72,15 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         set(value) { require(value in StrengthParameters.MIN_ELO..StrengthParameters.MAX_ELO); field = value }
     @Volatile var strengthOverride: StrengthParameters? = null
     @Volatile var strengthSeed = 1
+    // Sample once per game, including the first game in clients that omit ucinewgame.
+    private val seamRandom = Random()
+    @Volatile private var gameSeamSeed = seamRandom.nextInt(Int.MAX_VALUE)
+    @Volatile var strengthSeamSeed = -1
+        set(value) { require(value >= -1); field = value }
+    private fun limitedLevel(): StrengthParameters {
+        val seed = strengthSeamSeed
+        return strengthOverride ?: StrengthParameters.forElo(strengthElo, if (seed >= 0) seed else gameSeamSeed)
+    }
     @Volatile var strengthDelayMillis = 40
         set(value) { require(value in 0..2000); field = value }
 
@@ -124,13 +133,13 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         val request = uciRequest
         if (request?.mate != null) {
             if (limitStrength) activeNodeLimit = minOf(activeNodeLimit,
-                (strengthOverride ?: StrengthParameters.forElo(strengthElo)).nodes.toLong())
+                limitedLevel().nodes.toLong())
             analyseRoot(request, request.mate)
             setSearchComplete()
             return
         }
         if (limitStrength && request?.analysis != true) {
-            val level = strengthOverride ?: StrengthParameters.forElo(strengthElo)
+            val level = limitedLevel()
             activeNodeLimit = minOf(activeNodeLimit, level.nodes.toLong())
             searchUsesClock = false
             if (request != null && request.variations > 1) analyseRoot(request, null, level)
@@ -817,6 +826,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     }
 
     fun newGame() {
+        gameSeamSeed = seamRandom.nextInt(Int.MAX_VALUE)
         counterMoves.fill(0)
         for (table in continuations) table.fill(0)
         engineBoard.boardHashObject.clearHash()

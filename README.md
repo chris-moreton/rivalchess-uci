@@ -35,3 +35,19 @@ starts with an empty 32 MB hash and the opening book disabled. NPS uses search t
 
 Run `java -jar build/libs/rivalchess-40.0.0.jar perft 3` for the starting position
 (8,902 legal leaves). Append a quoted FEN to select another position. Depth zero counts one leaf.
+
+## Limited strength
+
+Enable `UCI_LimitStrength` and set `UCI_Elo` (400–2800), or call
+`Search.setLimitStrength(true)` and `Search.setStrengthElo(elo)` in Java.
+These levels are calibrated relative to Rival self-play. Their absolute rating
+anchor is provisional. The unrestricted engine is the default.
+
+Levels from 1200 upward limit search by nodes per move. Below 1200 the engine
+can also choose among scored alternatives. Between 1136 and 1200 it chooses
+one of two profiles once per game. Send `ucinewgame` or call `Search.newGame()`
+between games. For reproducible matches set `Rival_SeamSeed` (library
+`setStrengthSeamSeed`) to replay the profile selection and `Rival_LimitSeed`
+(`setStrengthSeed`) for move selection. The default seam seed of −1 samples a
+fresh selector for each game. `Rival_LimitParams=auto` restores the Elo table
+after a raw node/temperature/candidate override.

@@ -97,7 +97,7 @@ def exercise(d):
     opts = {line[12:].split(" type ")[0]: line for line in ids if line.startswith("option name ")}
     assert set(opts) == {"Hash", "Clear Hash", "OwnBook", "Ponder", "MultiPV", "UCI_AnalyseMode",
                          "UCI_ShowWDL", "Move Overhead", "UCI_LimitStrength", "UCI_Elo", "UCI_Opponent",
-                         "UCI_EngineAbout", "Rival_LimitParams", "Rival_LimitSeed", "Rival_MinMoveMs"}
+                         "UCI_EngineAbout", "Rival_LimitParams", "Rival_LimitSeed", "Rival_SeamSeed", "Rival_MinMoveMs"}
     d.send("debug on")
     d.until("info string debug")
     d.send("register name Chris code ignored")
