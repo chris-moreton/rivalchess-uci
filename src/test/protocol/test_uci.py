@@ -168,7 +168,8 @@ def exercise(d):
     limited = d.finish({"h2h4", "a2a4"})
     assert re.search(r" nodes 256 ", limited[-2])
     d.option("Rival_LimitParams", "auto")
-    for elo, budget in [(1400, 512), (1600, 1065), (2600, 48120)]:
+    for elo, budget in [(800, 926), (1000, 1830), (1200, 256),
+                        (1400, 512), (1600, 1065), (2600, 48120)]:
         d.option("UCI_Elo", str(elo))
         d.send("ucinewgame")
         d.pos()

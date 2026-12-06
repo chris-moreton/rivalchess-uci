@@ -25,8 +25,8 @@ data class StrengthParameters(val nodes: Int, val temperature: Int, val candidat
         // Public Rival Elo, anchored against Stockfish 18 at 1400–1600 (NET-2092).
         // The two outer knots bracket the supported 400–2800 interval for interpolation.
         private val weak = listOf(knot(392, 256, 220, 12), knot(553, 384, 180, 10),
-            knot(704, 640, 140, 8), knot(826, 1024, 100, 7), knot(974, 2048, 75, 6),
-            knot(1080, 2538, 67, 5), knot(1136, 3174, 59, 5))
+            knot(704, 640, 140, 8), knot(826, 1024, 100, 7), knot(1000, 1830, 79, 6),
+            knot(1015, 2048, 75, 6), knot(1080, 2538, 67, 5), knot(1136, 3174, 59, 5))
         private val pure = listOf(knot(1200, 256), knot(1400, 512), knot(1591, 1024),
             knot(1749, 2048), knot(1936, 4096), knot(2121, 8192), knot(2302, 16384),
             knot(2498, 32768), knot(2682, 65536), knot(2889, 131072))

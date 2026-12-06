@@ -132,7 +132,7 @@ class LimitedStrengthTest {
             400 to StrengthParameters(261, 218, 12), 553 to StrengthParameters(384, 180, 10),
             600 to StrengthParameters(450, 168, 9), 704 to StrengthParameters(640, 140, 8),
             800 to StrengthParameters(926, 109, 7), 826 to StrengthParameters(1024, 100, 7),
-            974 to StrengthParameters(2048, 75, 6), 1000 to StrengthParameters(2159, 73, 6),
+            1000 to StrengthParameters(1830, 79, 6), 1015 to StrengthParameters(2048, 75, 6),
             1080 to StrengthParameters(2538, 67, 5), 1136 to StrengthParameters(3174, 59, 5),
             1200 to StrengthParameters(256, 0, 1), 1400 to StrengthParameters(512, 0, 1),
             1591 to StrengthParameters(1024, 0, 1), 1600 to StrengthParameters(1065, 0, 1),
