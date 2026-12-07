@@ -1,6 +1,8 @@
 package com.netsensia.rivalchess.uci
 
+import com.netsensia.rivalchess.config.DEFAULT_HASHTABLE_SIZE_MB
 import com.netsensia.rivalchess.config.MAX_SEARCH_MILLIS
+import com.netsensia.rivalchess.engine.eval.NnueNetwork
 import com.netsensia.rivalchess.engine.board.*
 import com.netsensia.rivalchess.engine.search.Search
 import com.netsensia.rivalchess.model.Board
@@ -14,13 +16,14 @@ object EngineDiagnostics {
     /** Exercise the first search and its final UCI line before the GUI starts the clock.
      * The disposable worker has its own board, history and 1 MiB hash and starts no thread. */
     @JvmStatic
-    fun prepareUci() {
+    @JvmOverloads
+    fun prepareUci(network: NnueNetwork? = NnueNetwork.bundled) {
         val sink = object : OutputStream() {
             override fun write(b: Int) {}
             override fun write(b: ByteArray, off: Int, len: Int) {}
         }
         PrintStream(sink).use { silent ->
-            val warm = Search(silent, Board.fromFen(FEN_START_POS), initialHashMB = 1)
+            val warm = Search(silent, Board.fromFen(FEN_START_POS), initialHashMB = 1, network = network)
             warm.isUciMode = true
             warm.useOpeningBook = false
             warm.setSearchDepth(4)
@@ -31,10 +34,11 @@ object EngineDiagnostics {
     }
 
     @JvmStatic
-    fun bench(out: PrintStream) {
+    @JvmOverloads
+    fun bench(out: PrintStream, network: NnueNetwork? = NnueNetwork.bundled) {
         val positions = checkNotNull(javaClass.getResourceAsStream("/bench.fen"))
             .bufferedReader().use { it.readLines() }
-        val search = Search(out)
+        val search = Search(out, Board.fromFen(FEN_START_POS), DEFAULT_HASHTABLE_SIZE_MB, network)
         search.useOpeningBook = false
         search.setHashSizeMB(32)
         search.setSearchDepth(BENCH_DEPTH)

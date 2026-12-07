@@ -62,7 +62,7 @@ open class UCIController(private val search: Search, private val timeMultiple: I
             "stop" -> waitForSearchToComplete()
             "quit" -> { waitForSearchToComplete(); done = true; search.quit() }
             "ucinewgame" -> { waitForSearchToComplete(); search.newGame() }
-            "bench" -> { waitForSearchToComplete(); EngineDiagnostics.bench(out) }
+            "bench" -> { waitForSearchToComplete(); EngineDiagnostics.bench(out, search.network) }
             "setoption" -> option(args)
         }
     }

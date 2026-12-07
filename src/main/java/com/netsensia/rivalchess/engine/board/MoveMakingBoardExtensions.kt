@@ -63,6 +63,7 @@ fun EngineBoard.makeMove(compactMove: Int, ignoreCheck: Boolean = false, updateH
         return false
     }
 
+    accumulator?.sync(engineBitboards.pieceBitboards)
     if (updateHash) boardHashObject.move(compactMove, movePiece, targetSquarePiece)
 
     return true
@@ -98,6 +99,7 @@ fun EngineBoard.unMakeMove(updateHash: Boolean = true) {
         }
     }
     calculateSupplementaryBitboards()
+    accumulator?.sync(engineBitboards.pieceBitboards)
 }
 
 @kotlin.ExperimentalUnsignedTypes

@@ -36,15 +36,27 @@ starts with an empty 32 MB hash and the opening book disabled. NPS uses search t
 Run `java -jar build/libs/rivalchess-40.0.0.jar perft 3` for the starting position
 (8,902 legal leaves). Append a quoted FEN to select another position. Depth zero counts one leaf.
 
+## Evaluator in the SB0688 candidate
+
+The candidate jar uses the bundled scalar Chess768 H64 network by default.
+Pass `--original` immediately after the jar name to use the settled handwritten
+evaluator, including for `--original bench`. A UCI session uses the evaluator
+chosen at startup. The in-session `bench` command uses that same selection.
+
+The Java library also defaults to H64. To use the handwritten evaluator, create
+`new Search(out, board, hashMiB, null)`. Weights are shared and read-only.
+Each search owns its accumulator and transposition table.
+
 ## Limited strength
 
 Enable `UCI_LimitStrength` and set `UCI_Elo` (400–2800), or call
 `Search.setLimitStrength(true)` and `Search.setStrengthElo(elo)` in Java.
-The public ratings use Rival self-play spacing, anchored against Stockfish 18
+The handwritten evaluator’s public ratings use Rival self-play spacing, anchored against Stockfish 18
 in a 2,100-game comparison. Rival 1400 and 1600 matched Stockfish labels of
 about 1396 and 1600 respectively. Farther up the ladder, Rival 2600 matched
 about Stockfish 2420 with Stockfish at 0.1 seconds per move. The comparison
-covered Rival 1200–2600. The unrestricted engine is the default.
+covered Rival 1200–2600. H64 uses the same node budgets and noise settings;
+its playing levels still require match calibration. The unrestricted engine is the default.
 
 Levels from 1200 upward limit search by nodes per move. Below 1200 the engine
 can also choose among scored alternatives. Between 1136 and 1200 it chooses

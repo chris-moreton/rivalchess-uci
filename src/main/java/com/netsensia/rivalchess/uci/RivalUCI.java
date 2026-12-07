@@ -1,6 +1,10 @@
 package com.netsensia.rivalchess.uci;
 
 import com.netsensia.rivalchess.engine.search.Search;
+import com.netsensia.rivalchess.engine.eval.NnueNetwork;
+import java.util.Arrays;
+import static com.netsensia.rivalchess.config.HashKt.DEFAULT_HASHTABLE_SIZE_MB;
+import static com.netsensia.rivalchess.consts.GameKt.FEN_START_POS;
 
 import com.netsensia.rivalchess.engine.board.EngineBoard;
 import com.netsensia.rivalchess.model.Board;
@@ -16,8 +20,10 @@ public final class RivalUCI {
 
     public static void main(String[] args) {
 
+        boolean handwritten = args.length > 0 && args[0].equals("--original");
+        if (handwritten) args = Arrays.copyOfRange(args, 1, args.length);
         if (args.length == 1 && args[0].equals("bench")) {
-            EngineDiagnostics.bench(System.out);
+            EngineDiagnostics.bench(System.out, handwritten ? null : NnueNetwork.getBundled());
             return;
         }
         if (args.length >= 1 && args[0].equals("perft")) {
@@ -32,8 +38,9 @@ public final class RivalUCI {
             System.out.println("perft depth " + depth + " nodes " + EngineDiagnostics.perft(board, depth));
             return;
         }
-        EngineDiagnostics.prepareUci();
-        Search rivalSearch = new Search(System.out);
+        NnueNetwork network = handwritten ? null : NnueNetwork.getBundled();
+        EngineDiagnostics.prepareUci(network);
+        Search rivalSearch = new Search(System.out, Board.fromFen(FEN_START_POS), DEFAULT_HASHTABLE_SIZE_MB, network);
         int timeMultiple;
         if (args.length > 1 && args[0].equals("tm")) {
             timeMultiple = Integer.parseInt(args[1]);

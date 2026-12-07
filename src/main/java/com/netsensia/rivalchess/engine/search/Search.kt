@@ -4,6 +4,7 @@ import com.netsensia.rivalchess.config.*
 import com.netsensia.rivalchess.config.Uci
 import com.netsensia.rivalchess.consts.*
 import com.netsensia.rivalchess.engine.board.*
+import com.netsensia.rivalchess.engine.eval.NnueNetwork
 import com.netsensia.rivalchess.engine.eval.Attacks
 import com.netsensia.rivalchess.engine.eval.evaluate
 import com.netsensia.rivalchess.engine.eval.materialDifferenceEval
@@ -27,8 +28,10 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 
 @kotlin.ExperimentalUnsignedTypes
-class Search @JvmOverloads constructor(printStream: PrintStream = System.out, board: Board = getBoardModel(FEN_START_POS),
-        initialHashMB: Int = DEFAULT_HASHTABLE_SIZE_MB) : Runnable {
+class Search(printStream: PrintStream, board: Board, initialHashMB: Int, val network: NnueNetwork?) : Runnable {
+    @JvmOverloads constructor(printStream: PrintStream = System.out, board: Board = getBoardModel(FEN_START_POS),
+            initialHashMB: Int = DEFAULT_HASHTABLE_SIZE_MB) : this(printStream, board, initialHashMB, NnueNetwork.bundled)
+
 
     private val printStream: PrintStream
     private val evalAttacks = Attacks()
@@ -107,7 +110,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
     }
 
 
-    val engineBoard = EngineBoard(board, initialHashMB)
+    val engineBoard = EngineBoard(board, initialHashMB, network)
 
     var useOpeningBook = USE_INTERNAL_OPENING_BOOK
         set(useOpeningBook) {
@@ -181,7 +184,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
                 val score = when {
                     noReplies && check -> VALUE_MATE - 1
                     noReplies || drawn -> 0
-                    else -> -evaluate(engineBoard, evalAttacks) +
+                    else -> -evaluatePosition() +
                             staticExchangeEvaluator.quietSeeAfterMove(engineBoard, toSquare(move))
                 }
                 initial.add(ScoredRoot(move, score, noReplies || drawn))
@@ -588,9 +591,13 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         return before != TranspositionTable.NO_EVAL && now != TranspositionTable.NO_EVAL && now > before
     }
 
+    private fun evaluatePosition(): Int =
+        engineBoard.accumulator?.score(mover)?.coerceIn(1 - MATE_SCORE_START, MATE_SCORE_START - 1)
+            ?: evaluate(engineBoard, evalAttacks)
+
     private fun staticEvaluation(entry: Long): Int {
         val cached = TranspositionTable.evaluation(entry)
-        return if (cached != TranspositionTable.NO_EVAL) cached else evaluate(engineBoard, evalAttacks)
+        return if (cached != TranspositionTable.NO_EVAL) cached else evaluatePosition()
     }
 
     private fun quietHistory(ply: Int, move: Int) =
@@ -839,7 +846,7 @@ class Search @JvmOverloads constructor(printStream: PrintStream = System.out, bo
         searchPath[ply].height = 0
         if (quiescePly > 0 && isDraw()) return searchPath[ply].withScore(drawScore(isCheck))
         val eval = if (isCheck) TranspositionTable.NO_EVAL else if (staticEval != TranspositionTable.NO_EVAL)
-            staticEval else evaluate(engineBoard, evalAttacks)
+            staticEval else evaluatePosition()
         evalAtPly[ply] = eval
         searchPath[ply].score = if (isCheck) low else eval
 

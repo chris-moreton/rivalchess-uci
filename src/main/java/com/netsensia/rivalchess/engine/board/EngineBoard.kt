@@ -3,6 +3,8 @@ package com.netsensia.rivalchess.engine.board
 import com.netsensia.rivalchess.bitboards.EngineBitboards
 import com.netsensia.rivalchess.config.*
 import com.netsensia.rivalchess.consts.*
+import com.netsensia.rivalchess.engine.eval.NnueAccumulator
+import com.netsensia.rivalchess.engine.eval.NnueNetwork
 import com.netsensia.rivalchess.engine.eval.pieceValue
 import com.netsensia.rivalchess.engine.hash.BoardHash
 import com.netsensia.rivalchess.engine.hash.ZobristHashCalculator
@@ -11,7 +13,12 @@ import com.netsensia.rivalchess.model.*
 import com.netsensia.rivalchess.model.util.FenUtils.getBoardModel
 
 @ExperimentalUnsignedTypes
-class EngineBoard @JvmOverloads constructor(board: Board = getBoardModel(FEN_START_POS), initialHashMB: Int = DEFAULT_HASHTABLE_SIZE_MB) {
+class EngineBoard(board: Board, initialHashMB: Int, network: NnueNetwork?) {
+    @JvmOverloads constructor(board: Board = getBoardModel(FEN_START_POS), initialHashMB: Int = DEFAULT_HASHTABLE_SIZE_MB)
+            : this(board, initialHashMB, null)
+
+    val accumulator = network?.let { NnueAccumulator(it) }
+
     @JvmField
     val engineBitboards = EngineBitboards()
 
@@ -69,6 +76,7 @@ class EngineBoard @JvmOverloads constructor(board: Board = getBoardModel(FEN_STA
         numMovesMade = 0
         halfMoveCount = board.halfMoveCount
         setEngineBoardVars(board)
+        accumulator?.sync(engineBitboards.pieceBitboards)
         boardHashObject.initialiseHashCode(this)
     }
 

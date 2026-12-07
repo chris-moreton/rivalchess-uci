@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Black-box UCI acceptance. Requires python-chess; usage: python protocol_test.py JAR [JAVA]."""
+"""Black-box UCI acceptance. Requires python-chess; usage: python protocol_test.py JAR [JAVA] [--original]."""
 import argparse
 import queue
 import re
@@ -10,9 +10,9 @@ import time
 import chess
 
 
-def start(jar, java):
+def start(jar, java, original=False):
     return subprocess.Popen([java, "-XX:ActiveProcessorCount=1", "-XX:+UseSerialGC", "-Xmx512m",
-                             "-jar", jar], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                             "-jar", jar] + (["--original"] if original else []), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             text=True, bufsize=1)
 
 
@@ -253,6 +253,11 @@ def exercise(d):
     d.pos("8/P7/8/8/8/8/1k6/7K w - - 0 1")
     d.send("go depth 3 searchmoves a7a8n")
     assert " wdl " not in d.finish({"a7a8n"})[-2]
+    # H64 fails low on this endgame at depth two. A fixed depth avoids relying on a timed search.
+    d.send("ucinewgame")
+    d.pos("5k2/5p1p/p3B1p1/P5P1/3K1P1P/8/8/8 b - - 0 1")
+    d.send("go depth 5")
+    d.finish()
     assert d.bounds == {"lowerbound", "upperbound"}, d.bounds
     d.send("quit")
     assert d.p.wait(timeout=5) == 0
@@ -263,8 +268,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("jar")
     parser.add_argument("java", nargs="?", default="java")
+    parser.add_argument("--original", action="store_true")
     args = parser.parse_args()
-    proc = start(args.jar, args.java)
+    proc = start(args.jar, args.java, args.original)
     try:
         exercise(Driver(proc))
     finally:
