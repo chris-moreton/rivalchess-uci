@@ -3,6 +3,8 @@ package com.netsensia.rivalchess.uci
 import com.netsensia.rivalchess.config.MATE_SCORE_START
 import com.netsensia.rivalchess.config.VALUE_MATE
 import com.netsensia.rivalchess.engine.search.Search
+import com.netsensia.rivalchess.engine.board.*
+import com.netsensia.rivalchess.config.MAX_LEGAL_MOVES
 import com.netsensia.rivalchess.engine.search.SearchPath
 import com.netsensia.rivalchess.engine.type.EngineMove
 import com.netsensia.rivalchess.model.Board
@@ -15,7 +17,43 @@ import kotlin.math.roundToInt
 
 @OptIn(ExperimentalUnsignedTypes::class)
 internal object UciSearchInfo {
-    private fun legalPv(root: Board, path: SearchPath): List<String> {
+    private class Root(search: Search) {
+        private val orthodox: Board?
+        private val variant: EngineBoard?
+        init {
+            val fen = search.getFen()
+            if (search.engineBoard.castling960 != null) {
+                orthodox = null
+                variant = search.chess960PvBoard.apply { setFen(fen, true) }
+            } else {
+                orthodox = Board.fromFen(fen)
+                variant = null
+            }
+        }
+
+        fun moves(): Sequence<Int> = variant?.legalRootMoves()?.asSequence()
+            ?: orthodox!!.getLegalMoves().asSequence().map { EngineMove(it).compact }
+
+        fun pv(path: SearchPath): List<String> {
+            val board = variant ?: return orthodoxPv(orthodox!!, path)
+            val line = mutableListOf<String>()
+            val buffer = IntArray(MAX_LEGAL_MOVES)
+            try {
+                for (i in 0 until path.height.coerceAtLeast(1)) {
+                    val move = path.move[i]
+                    if (move == 0) break
+                    val count = board.moveGenerator(buffer).generateLegalMoves().moveCount
+                    if ((0 until count).none { buffer[it] == move } || !board.makeMove(move)) break
+                    line.add(getSimpleAlgebraicMoveFromCompactMove(move))
+                }
+            } finally {
+                while (board.numMovesMade > 0) board.unMakeMove()
+            }
+            return line
+        }
+    }
+
+    private fun orthodoxPv(root: Board, path: SearchPath): List<String> {
         var board = root
         val line = mutableListOf<String>()
         // Several search/TT paths carry just move[0], with height zero.
@@ -62,28 +100,28 @@ internal object UciSearchInfo {
     }
 
     fun bound(search: Search, out: PrintStream, path: SearchPath, kind: String) {
-        val pv = legalPv(Board.fromFen(search.getFen()), path)
+        val pv = Root(search).pv(path)
         if (pv.isNotEmpty()) emit(search, out, path, pv, search.iterativeDeepeningDepth, 1, kind)
     }
 
     /** Called by the worker after all root moves have been unmade. */
     fun publish(search: Search, out: PrintStream, final: Boolean) {
-        val root = Board.fromFen(search.getFen())
+        val root = Root(search)
         val job = search.uciRequest
         if (job != null && job.lines.isNotEmpty()) {
             val shown = job.lines.take(job.variations)
             for ((index, path) in shown.withIndex()) {
-                emit(search, out, path, legalPv(root, path), job.completedDepth, index + 1,
+                emit(search, out, path, root.pv(path), job.completedDepth, index + 1,
                     scored = job.mate == null || abs(path.score) > MATE_SCORE_START)
             }
-            if (final) best(out, legalPv(root, search.currentPath), job.suggestPonder)
+            if (final) best(out, root.pv(search.currentPath), job.suggestPonder)
             return
         }
-        var pv = legalPv(root, search.currentPath)
+        var pv = root.pv(search.currentPath)
         var scored = pv.isNotEmpty()
         if (pv.isEmpty() || job?.moves?.contains(search.currentMove) == false) {
             if (!final) return
-            val fallback = root.getLegalMoves().asSequence().map { EngineMove(it).compact }
+            val fallback = root.moves()
                 .firstOrNull { job?.moves?.contains(it) != false }
             if (fallback == null) {
                 out.println("bestmove (none)")

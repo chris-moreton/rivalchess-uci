@@ -26,14 +26,15 @@ public final class RivalUCI {
             EngineDiagnostics.bench(System.out, handwritten ? null : NnueNetwork.getBundled());
             return;
         }
-        if (args.length >= 1 && args[0].equals("perft")) {
+        if (args.length >= 1 && (args[0].equals("perft") || args[0].equals("perft960"))) {
             if (args.length < 2) throw new IllegalArgumentException("usage: perft DEPTH [FEN]");
             StringBuilder fen = new StringBuilder();
             for (int i = 2; i < args.length; i++) {
                 if (i > 2) fen.append(' ');
                 fen.append(args[i]);
             }
-            EngineBoard board = args.length == 2 ? new EngineBoard() : new EngineBoard(Board.fromFen(fen.toString()));
+            EngineBoard board = new EngineBoard();
+            board.setFen(args.length == 2 ? FEN_START_POS : fen.toString(), args[0].equals("perft960"));
             int depth = Integer.parseInt(args[1]);
             System.out.println("perft depth " + depth + " nodes " + EngineDiagnostics.perft(board, depth));
             return;

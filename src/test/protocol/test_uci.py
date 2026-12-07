@@ -65,8 +65,8 @@ class Driver:
                 break
             assert not line.startswith("bestmove"), "early bestmove"
 
-    def pos(self, fen=None, moves=()):
-        self.board = chess.Board(fen) if fen else chess.Board()
+    def pos(self, fen=None, moves=(), chess960=False):
+        self.board = chess.Board(fen, chess960=chess960) if fen else chess.Board(chess960=chess960)
         for token in moves:
             self.board.push_uci(token)
         suffix = " moves " + " ".join(moves) if moves else ""
@@ -95,7 +95,7 @@ def exercise(d, original=False):
     d.send("   ignored\tuci    ")
     ids = d.until("uciok")
     opts = {line[12:].split(" type ")[0]: line for line in ids if line.startswith("option name ")}
-    assert set(opts) == {"Hash", "Clear Hash", "OwnBook", "Ponder", "MultiPV", "UCI_AnalyseMode",
+    assert set(opts) == {"Hash", "Clear Hash", "OwnBook", "Ponder", "MultiPV", "UCI_Chess960", "UCI_AnalyseMode",
                          "UCI_ShowWDL", "Move Overhead", "UCI_LimitStrength", "UCI_Elo", "UCI_Opponent",
                          "UCI_EngineAbout", "Rival_LimitParams", "Rival_LimitSeed", "Rival_SeamSeed", "Rival_MinMoveMs"}
     d.send("debug on")
@@ -260,6 +260,38 @@ def exercise(d, original=False):
     d.send("go depth 5")
     d.finish()
     assert d.bounds == {"lowerbound", "upperbound"}, d.bounds
+    # Every PV, ponder and best move is replayed on the independent variant board.
+    d.option("UCI_Chess960", "true")
+    d.option("Ponder", "true")
+    d.send("ucinewgame")
+    for fen, castle in [
+        ("4k3/8/8/8/8/8/8/6KR w K - 0 1", "g1h1"),  # stationary king
+        ("4k3/8/8/8/8/8/8/4KR2 w F - 0 1", "e1f1"),  # stationary rook
+        ("4k3/8/8/8/8/8/8/2RK4 w C - 0 1", "d1c1"),  # swap
+        ("1rk5/8/8/8/8/8/8/4K3 b q - 0 14", "c8b8"),
+    ]:
+        d.pos(fen, chess960=True)
+        d.send("go depth 3 searchmoves " + castle)
+        lines = d.finish({castle})
+        assert lines[-2].split(" pv ")[1].split()[0] == castle
+        d.pos(fen, [castle], chess960=True)
+        d.send("go depth 3")
+        d.finish()
+    fen = "4k3/8/8/8/8/8/8/5K1R w H - 0 1"
+    d.pos(fen, chess960=True)
+    d.option("MultiPV", "2")
+    d.send("go depth 3 searchmoves f1g1 f1h1")
+    lines = d.finish({"f1g1", "f1h1"})
+    assert {s.split(" pv ")[1].split()[0] for s in lines[-3:-1]} == {"f1g1", "f1h1"}
+    d.send("position fen " + fen.replace(" w H ", " w A "))
+    d.until("info string invalid position")
+    d.send("go depth 2 searchmoves f1h1")
+    d.finish({"f1h1"})
+    d.option("UCI_Chess960", "false")
+    d.option("MultiPV", "1")
+    d.pos("4k3/8/8/8/8/8/8/4K2R w K - 0 1")
+    d.send("go depth 2 searchmoves e1g1")
+    d.finish({"e1g1"})
     d.send("quit")
     assert d.p.wait(timeout=5) == 0
     print("PASS all protocol cases; independent python-chess replay of every emitted PV and ponder.")

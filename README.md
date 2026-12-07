@@ -70,3 +70,18 @@ between games. For reproducible matches set `Rival_SeamSeed` (library
 (`setStrengthSeed`) for move selection. The default seam seed of −1 samples a
 fresh selector for each game. `Rival_LimitParams=auto` restores the Elo table
 after a raw node/temperature/candidate override.
+
+### Chess960
+
+Set `UCI_Chess960` to `true` before sending the starting FEN. In this mode
+castling is the king moving to its own rook's starting square, in both
+directions of the UCI protocol. For example, with a king on f1 and rook on h1,
+`f1g1` is a king step and `f1h1` is castling. Supply the randomized position
+with `position fen`; `startpos` still selects the traditional array.
+Shredder-FEN file letters identify each eligible rook. X-FEN K/Q use the
+outermost rook on the indicated side of the king. An explicit file selects
+an inner rook when needed. The engine emits file letters in Chess960 mode
+and bypasses the orthodox opening book. The same H64 evaluation is used.
+
+For a move-generation check, run `java -jar rivalchess.jar perft960 5 "FEN"`
+with the desired six-field FEN. The normal `perft` command uses orthodox rules.

@@ -185,8 +185,10 @@ class Search(printStream: PrintStream, board: Board, initialHashMB: Int, val net
                 val score = when {
                     noReplies && check -> VALUE_MATE - 1
                     noReplies || drawn -> 0
-                    else -> -evaluatePosition() +
-                            staticExchangeEvaluator.quietSeeAfterMove(engineBoard, toSquare(move))
+                    else -> {
+                        val destination = engineBoard.moveHistory[engineBoard.numMovesMade - 1]!!.castle960?.kingTo ?: toSquare(move)
+                        -evaluatePosition() + staticExchangeEvaluator.quietSeeAfterMove(engineBoard, destination)
+                    }
                 }
                 initial.add(ScoredRoot(move, score, noReplies || drawn))
             } finally {
@@ -809,7 +811,7 @@ class Search(printStream: PrintStream, board: Board, initialHashMB: Int, val net
     }
 
     private fun isBookMoveAvailable(): Boolean {
-        if (useOpeningBook && uciRequest?.skipBook != true) {
+        if (useOpeningBook && engineBoard.castling960 == null && uciRequest?.skipBook != true) {
             val libraryMove = OpeningLibrary.getMove(randomSeed, getFen())
             if (libraryMove != null) {
                 currentPath = SearchPath().withPath(EngineMove(libraryMove).compact)
@@ -822,6 +824,13 @@ class Search(printStream: PrintStream, board: Board, initialHashMB: Int, val net
 
     fun setHashSizeMB(hashSizeMB: Int) {
         engineBoard.boardHashObject.setHashSizeMB(hashSizeMB)
+    }
+
+    internal val chess960PvBoard by lazy { EngineBoard(initialHashMB = 1) }
+
+    fun setFen(fen: String, chess960: Boolean) {
+        engineBoard.setFen(fen, chess960)
+        engineBoard.boardHashObject.incVersion()
     }
 
     fun setBoard(board: Board) {

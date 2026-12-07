@@ -18,6 +18,7 @@ import java.util.Locale
 @OptIn(ExperimentalUnsignedTypes::class)
 open class UCIController(private val search: Search, private val timeMultiple: Int, private val out: PrintStream) : Runnable {
     private var debugging = false
+    private var chess960 = false
     private var ponder = false
     private var multiPV = 1
     private var analyse = false
@@ -74,7 +75,7 @@ open class UCIController(private val search: Search, private val timeMultiple: I
         out.println("id author Chris Moreton")
         for (option in listOf("Hash type spin default $DEFAULT_HASHTABLE_SIZE_MB min 1 max 256", "Clear Hash type button",
             "OwnBook type check default true", "Ponder type check default false", "MultiPV type spin default 1 min 1 max 32",
-            "UCI_AnalyseMode type check default false", "UCI_ShowWDL type check default false",
+            "UCI_Chess960 type check default false", "UCI_AnalyseMode type check default false", "UCI_ShowWDL type check default false",
             "UCI_Opponent type string default <empty>", "UCI_EngineAbout type string default Rival Chess by Chris Moreton",
             "Move Overhead type spin default 50 min 0 max 5000", "UCI_LimitStrength type check default false",
             "UCI_Elo type spin default ${StrengthParameters.DEFAULT_ELO} min ${StrengthParameters.MIN_ELO} max ${StrengthParameters.MAX_ELO}",
@@ -101,6 +102,15 @@ open class UCIController(private val search: Search, private val timeMultiple: I
                 "hash" -> { val mb = spin(1..256); waitForSearchToComplete(); search.setHashSizeMB(mb) }
                 "clear hash" -> { waitForSearchToComplete(); search.clearHash() }
                 "ownbook" -> { val use = bool(); waitForSearchToComplete(); search.useOpeningBook = use }
+                "uci_chess960" -> {
+                    val enable = bool()
+                    if (chess960 != enable) {
+                        waitForSearchToComplete()
+                        search.newGame()
+                        search.setFen(FEN_START_POS, enable)
+                        chess960 = enable
+                    }
+                }
                 "ponder" -> ponder = bool()
                 "multipv" -> multiPV = spin(1..32)
                 "uci_analysemode" -> analyse = bool()
@@ -138,9 +148,8 @@ open class UCIController(private val search: Search, private val timeMultiple: I
                 "fen" -> checkedFen(start.drop(1))
                 else -> throw IllegalArgumentException()
             }
-            val initial = Board.fromFen(fen)
             val line = args.drop(moveIndex + 1)
-            verifier.setBoard(initial)
+            verifier.setFen(fen, chess960)
             require(!verifier.isCheck(verifier.mover.opponent()))
             fun reserveHistory(board: EngineBoard) {
                 val needed = line.size + MAX_TREE_DEPTH + 2
@@ -157,7 +166,7 @@ open class UCIController(private val search: Search, private val timeMultiple: I
                 move
             }
             waitForSearchToComplete()
-            search.setBoard(initial)
+            search.setFen(fen, chess960)
             reserveHistory(search.engineBoard)
             moves.forEach(search::makeMove)
         } catch (_: IllegalArgumentException) { error("invalid position") }
@@ -172,9 +181,9 @@ open class UCIController(private val search: Search, private val timeMultiple: I
             rank.sumOf { if (it.isDigit()) it.digitToInt() else 1 } == 8 })
         require(ranks.first().none { it == 'p' || it == 'P' } && ranks.last().none { it == 'p' || it == 'P' })
         require(f[0].count { it in "KQRBNP" } <= 16 && f[0].count { it in "kqrbnp" } <= 16)
-        require(f[1] in listOf("w", "b") && (f[2] == "-" || f[2].matches(Regex("K?Q?k?q?"))))
+        require(f[1] in listOf("w", "b") && (chess960 || f[2] == "-" || f[2].matches(Regex("K?Q?k?q?"))))
         val diagram = ranks.map { row -> row.map { if (it.isDigit()) ".".repeat(it.digitToInt()) else it.toString() }.joinToString("") }
-        for (right in f[2].filter { it != '-' }) {
+        if (!chess960) for (right in f[2].filter { it != '-' }) {
             val row = diagram[if (right.isUpperCase()) 7 else 0]
             val king = if (right.isUpperCase()) 'K' else 'k'
             require(row[4] == king && row[if (right.lowercaseChar() == 'k') 7 else 0] ==
@@ -211,7 +220,8 @@ open class UCIController(private val search: Search, private val timeMultiple: I
         }
         waitForSearchToComplete()
         val allowed = filter?.let { names ->
-            val root = legal(Board.fromFen(search.getFen()))
+            val root = if (chess960) search.engineBoard.legalRootMoves().associateBy { getSimpleAlgebraicMoveFromCompactMove(it) }
+                else legal(Board.fromFen(search.getFen()))
             val selected = names.mapNotNull(root::get).toSet()
             if (root.isNotEmpty() && selected.isEmpty()) { error("searchmoves contains no legal root move"); return }
             selected
