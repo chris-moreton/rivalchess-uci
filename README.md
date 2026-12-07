@@ -32,7 +32,7 @@ Here is a brief example of how to use the command line interface.
 Every pull request runs two jobs in GitHub Actions, and both must pass before it can merge:
 
 1. **Build and unit tests**: `./gradlew build` on JDK 17. This runs every JUnit test, including `PerftTest` and `Chess960Test`.
-2. **Engine checks on the built jar**: `ci/engine-checks.sh <jar>`. This checks the bench signatures in `ci/bench-signatures.txt`, perft counts in `ci/perft.txt` (standard chess and Chess960), the UCI protocol suite in both evaluation modes, and the app example compiled against the jar alone.
+2. **Engine checks on the built jar**: `ci/engine-checks.sh <jar>`. This checks the bench signatures in `ci/bench-signatures.txt`, perft counts in `ci/perft.txt` (standard chess and Chess960), the UCI protocol suite in both evaluation modes, and the app example compiled against the jar alone. It also checks that every class file is Java 8 (major 52) and repeats the bench and perft checks on a Java 8 runtime.
 
 A change to search or evaluation moves the bench signatures. Update `ci/bench-signatures.txt` in the same pull request and say why.
 
@@ -45,11 +45,11 @@ To release, push a tag such as `v41.0.0` (or `v41.0.0-rc1` for a candidate, whic
 
 ## Search diagnostics
 
-Run `java -jar build/libs/rivalchess-40.0.0.jar bench` or send `bench` to a UCI session.
+Run `java -jar build/libs/rivalchess-41.0.0.jar bench` or send `bench` to a UCI session.
 The depth-5 signature sums the per-position node counts in `bench.fen`. Each position
 starts with an empty 32 MB hash and the opening book disabled. NPS uses search time only.
 
-Run `java -jar build/libs/rivalchess-40.0.0.jar perft 3` for the starting position
+Run `java -jar build/libs/rivalchess-41.0.0.jar perft 3` for the starting position
 (8,902 legal leaves). Append a quoted FEN to select another position. Depth zero counts one leaf.
 
 ## Evaluation

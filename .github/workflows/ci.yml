@@ -91,6 +91,19 @@ jobs:
       - name: Run the engine checks
         run: ci/engine-checks.sh "$(ls build/libs/rivalchess-*.jar)"
 
+      # The jar is built for Java 8. Prove it on a real Java 8 runtime: the
+      # bench signatures and perft counts must be identical there.
+      - name: Set up Java 8
+        uses: actions/setup-java@v5
+        with:
+          java-version: '8'
+          distribution: temurin
+
+      - name: Run the bench and perft checks on Java 8
+        run: |
+          java -version
+          ci/engine-checks.sh "$(ls build/libs/rivalchess-*.jar)" --runtime-only
+
       - name: Upload the protocol logs
         if: always()
         uses: actions/upload-artifact@v4

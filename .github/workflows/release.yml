@@ -54,6 +54,17 @@ jobs:
       - name: Run the engine checks on the release jar
         run: ci/engine-checks.sh "rivalchess-${{ github.ref_name }}.jar"
 
+      - name: Set up Java 8
+        uses: actions/setup-java@v5
+        with:
+          java-version: '8'
+          distribution: temurin
+
+      - name: Run the bench and perft checks on Java 8
+        run: |
+          java -version
+          ci/engine-checks.sh "rivalchess-${{ github.ref_name }}.jar" --runtime-only
+
       - name: Check the engine reports the tagged version
         run: |
           printf 'uci\nquit\n' | java -jar "rivalchess-${{ github.ref_name }}.jar" | tee id.txt
