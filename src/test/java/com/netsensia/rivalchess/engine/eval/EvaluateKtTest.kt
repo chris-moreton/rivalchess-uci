@@ -1,7 +1,10 @@
 package com.netsensia.rivalchess.engine.eval
 
+import com.netsensia.rivalchess.config.MAX_SEARCH_MILLIS
 import com.netsensia.rivalchess.consts.FEN_START_POS
 import com.netsensia.rivalchess.engine.board.EngineBoard
+import com.netsensia.rivalchess.engine.board.legalRootMoves
+import com.netsensia.rivalchess.engine.search.Search
 import com.netsensia.rivalchess.model.util.FenUtils.getBoardModel
 import com.netsensia.rivalchess.model.util.FenUtils.invertFen
 import junit.framework.TestCase
@@ -9,6 +12,23 @@ import org.junit.Test
 
 @kotlin.ExperimentalUnsignedTypes
 class EvaluateKtTest : TestCase() {
+
+    @Test
+    fun testHandwrittenSearchWithFiveBlackQueensAndFiveWhiteKnights() {
+        val position = getBoardModel("7k/1qqqqq2/8/8/8/8/1NNNNN2/6K1 w - - 0 1")
+        val search = Search(System.out, position, 1, network = null)
+        val board = search.engineBoard
+        assertTrue(evaluate(board) < 0)
+        assertEquals(5, Attacks(board).blackQueensAttackArray.indexOf(-1L))
+
+        val legalMoves = board.legalRootMoves()
+        search.useOpeningBook = false
+        search.setMillisToThink(MAX_SEARCH_MILLIS)
+        search.setSearchDepth(2)
+        search.go()
+        assertEquals(2, search.iterativeDeepeningDepth)
+        assertTrue(search.currentMove in legalMoves)
+    }
 
     @Test
     fun testTradePawnBonusWhenMoreMaterial() {
