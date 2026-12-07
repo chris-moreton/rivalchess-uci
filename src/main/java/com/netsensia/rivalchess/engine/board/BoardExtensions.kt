@@ -1,5 +1,7 @@
 package com.netsensia.rivalchess.engine.board
 
+import com.netsensia.rivalchess.bitboards.DARK_SQUARES
+import com.netsensia.rivalchess.bitboards.LIGHT_SQUARES
 import com.netsensia.rivalchess.bitboards.util.popCount
 import com.netsensia.rivalchess.bitboards.util.squareList
 import com.netsensia.rivalchess.consts.*
@@ -15,12 +17,22 @@ fun EngineBoard.onlyKingsRemain() =
             exactlyOneBitSet(this.engineBitboards.pieceBitboards[BITBOARD_FRIENDLY])
 
 @kotlin.ExperimentalUnsignedTypes
+fun EngineBoard.hasInsufficientMaterial(): Boolean {
+    if ((getBitboard(BITBOARD_WP) or getBitboard(BITBOARD_BP) or getBitboard(BITBOARD_WR) or
+            getBitboard(BITBOARD_BR) or getBitboard(BITBOARD_WQ) or getBitboard(BITBOARD_BQ)) != 0L) return false
+    val bishops = getBitboard(BITBOARD_WB) or getBitboard(BITBOARD_BB)
+    val knights = getBitboard(BITBOARD_WN) or getBitboard(BITBOARD_BN)
+    if (knights != 0L) return bishops == 0L && knights.countOneBits() == 1
+    return bishops and LIGHT_SQUARES == 0L || bishops and DARK_SQUARES == 0L
+}
+
+@kotlin.ExperimentalUnsignedTypes
 fun EngineBoard.isSquareEmpty(bitRef: Int) = engineBitboards.pieceBitboards[BITBOARD_ALL] and (1L shl bitRef) == 0L
 
 @kotlin.ExperimentalUnsignedTypes
 fun EngineBoard.isCapture(move: Int): Boolean {
     val toSquare = move and 63
-    return !isSquareEmpty(toSquare) ||
+    return getBitboard(BITBOARD_ENEMY) and (1L shl toSquare) != 0L ||
             (1L shl toSquare and this.engineBitboards.pieceBitboards[BITBOARD_ENPASSANTSQUARE] != 0L &&
             getBitboardTypeOfPieceOnSquare(move ushr 16 and 63, mover) in intArrayOf(BITBOARD_WP, BITBOARD_BP))
 }
@@ -113,24 +125,15 @@ fun EngineBoard.getFen(): String {
         fen.append(' ')
         fen.append(if (mover == Colour.WHITE) 'w' else 'b')
         fen.append(' ')
-        var noPrivs = true
-        if (castlePrivileges and CASTLEPRIV_WK != 0) {
-            fen.append('K')
-            noPrivs = false
+        val layout = castling960
+        if (layout != null) fen.append(layout.fen(castlePrivileges))
+        else if (castlePrivileges == 0) fen.append('-')
+        else {
+            if (castlePrivileges and CASTLEPRIV_WK != 0) fen.append('K')
+            if (castlePrivileges and CASTLEPRIV_WQ != 0) fen.append('Q')
+            if (castlePrivileges and CASTLEPRIV_BK != 0) fen.append('k')
+            if (castlePrivileges and CASTLEPRIV_BQ != 0) fen.append('q')
         }
-        if (castlePrivileges and CASTLEPRIV_WQ != 0) {
-            fen.append('Q')
-            noPrivs = false
-        }
-        if (castlePrivileges and CASTLEPRIV_BK != 0) {
-            fen.append('k')
-            noPrivs = false
-        }
-        if (castlePrivileges and CASTLEPRIV_BQ != 0) {
-            fen.append('q')
-            noPrivs = false
-        }
-        if (noPrivs) fen.append('-')
         fen.append(' ')
         val bitboard = this.engineBitboards.pieceBitboards[BITBOARD_ENPASSANTSQUARE]
         if (bitboard > 0L) {
@@ -145,7 +148,7 @@ fun EngineBoard.getFen(): String {
         fen.append(' ')
         fen.append(halfMoveCount)
         fen.append(' ')
-        fen.append(numMovesMade / 2 + 1)
+        fen.append(initialFullmove + (numMovesMade + if (initiallyBlack) 1 else 0) / 2)
         return fen.toString()
     }
 
@@ -158,4 +161,14 @@ private fun EngineBoard.anyLegalMoves(moves: IntArray, moveIndex: Int): Boolean 
     }
 
 @kotlin.ExperimentalUnsignedTypes
+internal fun EngineBoard.legalRootMoves(): List<Int> {
+    val generated = moveGenerator().generateLegalMoves()
+    return (0 until generated.moveCount).map { generated.moves[it] }.filter { moveDoesNotLeaveMoverInCheck(it) }
+}
+
+@kotlin.ExperimentalUnsignedTypes
 fun EngineBoard.isGameOver() = !anyLegalMoves(moveGenerator().generateLegalMoves().moves, 0)
+
+@kotlin.ExperimentalUnsignedTypes
+internal fun EngineBoard.isGameOver(scratch: IntArray) =
+    !anyLegalMoves(moveGenerator(scratch).generateLegalMoves().moves, 0)

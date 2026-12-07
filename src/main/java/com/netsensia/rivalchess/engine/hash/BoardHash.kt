@@ -1,110 +1,40 @@
 package com.netsensia.rivalchess.engine.hash
 
-import com.netsensia.rivalchess.bitboards.LOW32
-import com.netsensia.rivalchess.config.DEFAULT_SEARCH_HASH_HEIGHT
 import com.netsensia.rivalchess.consts.*
 import com.netsensia.rivalchess.engine.board.EngineBoard
+import java.util.Random
 
 @kotlin.ExperimentalUnsignedTypes
 class BoardHash {
-
     private val hashTracker = ZobristHashTracker()
+    val table = TranspositionTable()
+    private var rootEpSalt = 0L
 
-    var hashTableVersion = 0
-
-    private lateinit var hashTableUseHeight: IntArray
-    private lateinit var hashTableIgnoreHeight: IntArray
-    private var maxHashEntries = 0
-    private var lastHashSizeCreated = 0
-
-    fun useHeight(index: Int) = hashTableUseHeight[index]
-    fun ignoreHeight(index: Int) = hashTableIgnoreHeight[index]
-
-    fun setHashTableUseHeightVersion(index: Int, value: Int) {
-        hashTableUseHeight[index + HASHENTRY_VERSION] = value
+    // The incremental tracker starts with the FEN's generic EP bit and thereafter
+    // tracks pieces and the mover. Strip that initial bit before adding rule state.
+    internal fun positionKey(board: EngineBoard): Long {
+        val ep = board.getBitboard(BITBOARD_ENPASSANTSQUARE)
+        val file = if (ep == 0L) 8 else java.lang.Long.numberOfTrailingZeros(ep) and 7
+        return trackedHashValue xor rootEpSalt xor CASTLING[board.castlePrivileges] xor EP[file] xor (board.castling960?.hash(board.castlePrivileges) ?: 0L)
     }
 
-    fun clearHash() {
-        for (i in 0 until maxHashEntries) {
-            hashTableUseHeight[i * NUM_HASH_FIELDS + HASHENTRY_FLAG] = EMPTY
-            hashTableUseHeight[i * NUM_HASH_FIELDS + HASHENTRY_HEIGHT] = DEFAULT_SEARCH_HASH_HEIGHT
-            hashTableIgnoreHeight[i * NUM_HASH_FIELDS + HASHENTRY_FLAG] = EMPTY
-            hashTableIgnoreHeight[i * NUM_HASH_FIELDS + HASHENTRY_HEIGHT] = DEFAULT_SEARCH_HASH_HEIGHT
-        }
+    fun key(board: EngineBoard) = positionKey(board) xor RULE50[board.halfMoveCount.coerceIn(0, 100)]
+
+    internal fun moveCastle960(delta: Long) {
+        hashTracker.trackedBoardHashValue = hashTracker.trackedBoardHashValue xor delta
+        hashTracker.nullMove() // Switch the mover after applying both piece displacements.
     }
 
-    fun setHashTable() {
-        if (maxHashEntries != lastHashSizeCreated) {
-            hashTableUseHeight = IntArray(maxHashEntries * NUM_HASH_FIELDS)
-            hashTableIgnoreHeight = IntArray(maxHashEntries * NUM_HASH_FIELDS)
-            lastHashSizeCreated = maxHashEntries
-            for (i in 0 until maxHashEntries) {
-                hashTableUseHeight[i * NUM_HASH_FIELDS + HASHENTRY_FLAG] = EMPTY
-                hashTableUseHeight[i * NUM_HASH_FIELDS + HASHENTRY_HEIGHT] = DEFAULT_SEARCH_HASH_HEIGHT
-                hashTableUseHeight[i * NUM_HASH_FIELDS + HASHENTRY_VERSION] = 1
-                hashTableIgnoreHeight[i * NUM_HASH_FIELDS + HASHENTRY_FLAG] = EMPTY
-                hashTableIgnoreHeight[i * NUM_HASH_FIELDS + HASHENTRY_HEIGHT] = DEFAULT_SEARCH_HASH_HEIGHT
-                hashTableIgnoreHeight[i * NUM_HASH_FIELDS + HASHENTRY_VERSION] = 1
-            }
-        }
-    }
+    fun probe(board: EngineBoard) = table.probe(key(board))
+    fun storeHashMove(move: Int, board: EngineBoard, score: Int, flag: Int, height: Int, staticEval: Int = TranspositionTable.NO_EVAL) =
+        table.store(key(board), move, score, flag, height, staticEval)
+    fun clearHash() = table.clear()
+    fun setHashSizeMB(mb: Int) = table.resize(mb)
+    fun incVersion() = table.nextGeneration()
 
-    @kotlin.ExperimentalUnsignedTypes
-    fun storeHashMove(move: Int, board: EngineBoard, score: Int, flag: Int, height: Int) {
-        val hashIndex = (board.boardHashCode() % maxHashEntries).toInt() * NUM_HASH_FIELDS
-        if (height >= hashTableUseHeight[hashIndex + HASHENTRY_HEIGHT] || hashTableVersion > hashTableUseHeight[hashIndex + HASHENTRY_VERSION]) {
-            if (hashTableVersion == hashTableUseHeight[hashIndex + HASHENTRY_VERSION])
-                copyEntryFromUseHeightToIgnoreHeightTable(hashIndex)
-            storeMoveInHashTable(move, board, score, flag, height, hashIndex, hashTableUseHeight)
-        } else {
-            storeMoveInHashTable(move, board, score, flag, height, hashIndex, hashTableIgnoreHeight)
-        }
-    }
-
-    private fun copyEntryFromUseHeightToIgnoreHeightTable(hashIndex: Int) {
-        hashTableIgnoreHeight[hashIndex + HASHENTRY_MOVE] = hashTableUseHeight[hashIndex + HASHENTRY_MOVE]
-        hashTableIgnoreHeight[hashIndex + HASHENTRY_SCORE] = hashTableUseHeight[hashIndex + HASHENTRY_SCORE]
-        hashTableIgnoreHeight[hashIndex + HASHENTRY_FLAG] = hashTableUseHeight[hashIndex + HASHENTRY_FLAG]
-        hashTableIgnoreHeight[hashIndex + HASHENTRY_64BIT1] = hashTableUseHeight[hashIndex + HASHENTRY_64BIT1]
-        hashTableIgnoreHeight[hashIndex + HASHENTRY_64BIT2] = hashTableUseHeight[hashIndex + HASHENTRY_64BIT2]
-        hashTableIgnoreHeight[hashIndex + HASHENTRY_HEIGHT] = hashTableUseHeight[hashIndex + HASHENTRY_HEIGHT]
-        hashTableIgnoreHeight[hashIndex + HASHENTRY_VERSION] = hashTableUseHeight[hashIndex + HASHENTRY_VERSION]
-    }
-
-    @kotlin.ExperimentalUnsignedTypes
-    private fun storeMoveInHashTable(move: Int, board: EngineBoard, score: Int, flag: Int, height: Int, hashIndex: Int, hashTableUseHeight: IntArray) {
-        hashTableUseHeight[hashIndex + HASHENTRY_MOVE] = move
-        hashTableUseHeight[hashIndex + HASHENTRY_SCORE] = score
-        hashTableUseHeight[hashIndex + HASHENTRY_FLAG] = flag
-        hashTableUseHeight[hashIndex + HASHENTRY_64BIT1] = (board.boardHashCode() ushr 32).toInt()
-        hashTableUseHeight[hashIndex + HASHENTRY_64BIT2] = (board.boardHashCode() and LOW32).toInt()
-        hashTableUseHeight[hashIndex + HASHENTRY_HEIGHT] = height
-        hashTableUseHeight[hashIndex + HASHENTRY_VERSION] = hashTableVersion
-    }
-
-    fun setHashSizeMB(hashSizeMB: Int) {
-        if (hashSizeMB < 1) {
-            setMaxHashEntries(1)
-        } else {
-            val mainHashTableSize = hashSizeMB * 1024 * 1024 / 14 * 6 // two of these / 14 * 7 would be exactly half
-            setMaxHashEntries(mainHashTableSize / HASH_POSITION_SIZE_BYTES)
-        }
-        setHashTable()
-    }
-
-    @kotlin.ExperimentalUnsignedTypes
     fun initialiseHashCode(engineBoard: EngineBoard) {
         hashTracker.initHash(engineBoard)
-    }
-
-    @kotlin.ExperimentalUnsignedTypes
-    fun getHashIndex(engineBoard: EngineBoard): Int {
-        return getHashIndex(engineBoard.boardHashCode())
-    }
-
-    @kotlin.ExperimentalUnsignedTypes
-    fun getHashIndex(hashValue: Long): Int {
-        return (hashValue % maxHashEntries).toInt() * NUM_HASH_FIELDS
+        rootEpSalt = if (engineBoard.getBitboard(BITBOARD_ENPASSANTSQUARE) == 0L) 0 else ZobristHashCalculator.enPassantOnValue
     }
 
     @kotlin.ExperimentalUnsignedTypes
@@ -121,11 +51,10 @@ class BoardHash {
     val trackedHashValue: Long
         get() = hashTracker.trackedBoardHashValue
 
-    private fun setMaxHashEntries(maxHashEntries: Int) {
-        this.maxHashEntries = maxHashEntries
-    }
-
-    fun incVersion() {
-        hashTableVersion++
+    private companion object {
+        val salts = Random(2081L)
+        val CASTLING = LongArray(16) { salts.nextLong() }
+        val EP = LongArray(9) { salts.nextLong() }
+        val RULE50 = LongArray(101) { salts.nextLong() }
     }
 }

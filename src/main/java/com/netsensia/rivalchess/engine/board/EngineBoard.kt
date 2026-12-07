@@ -3,6 +3,8 @@ package com.netsensia.rivalchess.engine.board
 import com.netsensia.rivalchess.bitboards.EngineBitboards
 import com.netsensia.rivalchess.config.*
 import com.netsensia.rivalchess.consts.*
+import com.netsensia.rivalchess.engine.eval.NnueAccumulator
+import com.netsensia.rivalchess.engine.eval.NnueNetwork
 import com.netsensia.rivalchess.engine.eval.pieceValue
 import com.netsensia.rivalchess.engine.hash.BoardHash
 import com.netsensia.rivalchess.engine.hash.ZobristHashCalculator
@@ -11,7 +13,12 @@ import com.netsensia.rivalchess.model.*
 import com.netsensia.rivalchess.model.util.FenUtils.getBoardModel
 
 @ExperimentalUnsignedTypes
-class EngineBoard @JvmOverloads constructor(board: Board = getBoardModel(FEN_START_POS)) {
+class EngineBoard(board: Board, initialHashMB: Int, network: NnueNetwork?) {
+    @JvmOverloads constructor(board: Board = getBoardModel(FEN_START_POS), initialHashMB: Int = DEFAULT_HASHTABLE_SIZE_MB)
+            : this(board, initialHashMB, null)
+
+    val accumulator = network?.let { NnueAccumulator(it) }
+
     @JvmField
     val engineBitboards = EngineBitboards()
 
@@ -60,16 +67,44 @@ class EngineBoard @JvmOverloads constructor(board: Board = getBoardModel(FEN_STA
     val blackKingSquareCalculated
         get() = getBitboard(BITBOARD_BK).countTrailingZeroBits()
 
+    internal var castling960: Chess960Castling? = null
+        private set
+    internal var initialFullmove = 1
+        private set
+    internal var initiallyBlack = false
+        private set
+
     init {
+        boardHashObject.setHashSizeMB(initialHashMB)
         setBoard(board)
     }
 
+    fun setFen(fen: String, chess960: Boolean) {
+        if (!chess960) {
+            setBoard(Board.fromFen(fen))
+            return
+        }
+        val fields = fen.trim().split(Regex("\\s+")).toMutableList()
+        require(fields.size == 4 || fields.size == 6)
+        val layout = Chess960Castling.parse(fields[0], fields[2])
+        val fullmove = fields.getOrNull(5)?.toInt() ?: 1
+        require(fullmove > 0)
+        fields[2] = "-" // The orthodox model supplies piece placement and en passant.
+        setBoard(Board.fromFen(fields.joinToString(" ")))
+        castling960 = layout
+        castlePrivileges = layout.initialRights
+        initialFullmove = fullmove
+        initiallyBlack = mover == Colour.BLACK
+    }
+
     fun setBoard(board: Board) {
+        castling960 = null
+        initialFullmove = 1
+        initiallyBlack = false
         numMovesMade = 0
         halfMoveCount = board.halfMoveCount
         setEngineBoardVars(board)
-        boardHashObject.hashTableVersion = 0
-        boardHashObject.setHashSizeMB(DEFAULT_HASHTABLE_SIZE_MB)
+        accumulator?.sync(engineBitboards.pieceBitboards)
         boardHashObject.initialiseHashCode(this)
     }
 
@@ -86,7 +121,9 @@ class EngineBoard @JvmOverloads constructor(board: Board = getBoardModel(FEN_STA
         return BITBOARD_NONE
     }
 
-    fun moveGenerator() = MoveGenerator(engineBitboards, mover, whiteKingSquareCalculated, blackKingSquareCalculated, castlePrivileges)
+    @JvmOverloads
+    fun moveGenerator(moves: IntArray = IntArray(MAX_LEGAL_MOVES)) =
+        MoveGenerator(engineBitboards, mover, whiteKingSquareCalculated, blackKingSquareCalculated, castlePrivileges, moves).also { it.castling960 = castling960 }
 
     private fun setEngineBoardVars(board: Board) {
         mover = board.sideToMove
@@ -146,19 +183,58 @@ class EngineBoard @JvmOverloads constructor(board: Board = getBoardModel(FEN_STA
 
     fun getBitboard(bitboardType: Int) = engineBitboards.pieceBitboards[bitboardType]
 
-    fun previousOccurrencesOfThisPosition(): Int {
-        val boardHashCode = boardHashObject.trackedHashValue
-        var occurrences = 0
+    fun previousOccurrencesOfThisPosition(): Int = previousOccurrences(Int.MAX_VALUE)
+
+    fun isSearchRepetition(rootMove: Int): Boolean =
+        nullMovesMade == 0 && previousOccurrences(rootMove) >= 2
+
+    private fun previousOccurrences(rootMove: Int): Int {
+        val hash = boardHashObject.trackedHashValue
+        var count = 0
         var i = numMovesMade - 2
         while (i >= 0 && i >= numMovesMade - halfMoveCount) {
-            if (moveHistory[i]!!.hashValue == boardHashCode) occurrences++
+            val prior = moveHistory[i]!!
+            if (prior.hashValue == hash && prior.castlePrivileges == castlePrivileges &&
+                sameEnPassantRights(prior.enPassantBitboard)) {
+                if (i >= rootMove) return 2 // One reversible cycle on this search line.
+                count++
+            }
             i -= 2
         }
-        return occurrences
+        return count
+    }
+
+    private fun sameEnPassantRights(previous: Long): Boolean {
+        val current = getBitboard(BITBOARD_ENPASSANTSQUARE)
+        if (current == previous) return true
+        // In the matching diagram only a legal en-passant capture changes the move set.
+        return !hasLegalEnPassant(current) && !hasLegalEnPassant(previous)
+    }
+
+    private fun hasLegalEnPassant(target: Long): Boolean {
+        if (target == 0L) return false
+        val saved = getBitboard(BITBOARD_ENPASSANTSQUARE)
+        val to = target.countTrailingZeroBits()
+        val behind = to + if (mover == Colour.WHITE) -8 else 8
+        val pawns = getBitboard(if (mover == Colour.WHITE) BITBOARD_WP else BITBOARD_BP)
+        engineBitboards.setPieceBitboard(BITBOARD_ENPASSANTSQUARE, target)
+        try {
+            for (from in behind - 1..behind + 1 step 2) {
+                if (from !in 0..63 || kotlin.math.abs(from % 8 - to % 8) != 1) continue
+                if (pawns and (1L shl from) != 0L && makeMove((from shl 16) or to, updateHash = false)) {
+                    unMakeMove(false)
+                    return true
+                }
+            }
+            return false
+        } finally {
+            engineBitboards.setPieceBitboard(BITBOARD_ENPASSANTSQUARE, saved)
+        }
     }
 
     fun boardHashCode() =
-        if (getBitboard(BITBOARD_ENPASSANTSQUARE) == 0L)
+        if (castling960 != null) boardHashObject.positionKey(this)
+        else if (getBitboard(BITBOARD_ENPASSANTSQUARE) == 0L)
             boardHashObject.trackedHashValue
         else
             boardHashObject.trackedHashValue xor ZobristHashCalculator.enPassantOnValue

@@ -3,6 +3,8 @@ package com.netsensia.rivalchess.engine.type
 import com.netsensia.rivalchess.consts.BITBOARD_NONE
 
 class MoveDetail {
+    internal var castle960: com.netsensia.rivalchess.engine.board.Castle960? = null
+
 	@JvmField
 	var movePiece = BITBOARD_NONE
 

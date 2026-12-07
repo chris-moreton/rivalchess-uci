@@ -1,10 +1,11 @@
 package com.netsensia.rivalchess.engine.eval.see
 
 import com.netsensia.rivalchess.bitboards.*
-import com.netsensia.rivalchess.bitboards.util.applyToFirstSquare
 import com.netsensia.rivalchess.bitboards.util.applyToSquares
 import com.netsensia.rivalchess.consts.*
 import com.netsensia.rivalchess.engine.board.EngineBoard
+import com.netsensia.rivalchess.engine.eval.bishopAttacks
+import com.netsensia.rivalchess.engine.eval.rookAttacks
 import com.netsensia.rivalchess.engine.eval.pieceValue
 import com.netsensia.rivalchess.engine.search.fromSquare
 import com.netsensia.rivalchess.engine.search.toSquare
@@ -14,12 +15,20 @@ import java.lang.Long.numberOfTrailingZeros
 val VALUE_PAWN_PROMOTION_TO_QUEEN = pieceValue(BITBOARD_WQ) - pieceValue(BITBOARD_WP)
 
 @kotlin.ExperimentalUnsignedTypes
-class SeeBoard(board: EngineBoard) {
-    val bitboards = EngineBitboards(board.engineBitboards)
+class SeeBoard internal constructor() {
+    constructor(board: EngineBoard) : this() { reset(board) }
+
+    val bitboards = EngineBitboards()
     @JvmField
-    var mover = board.mover
+    var mover = Colour.WHITE
     
     var capturedPieceBitboardType: Int = BITBOARD_NONE
+
+    internal fun reset(board: EngineBoard) {
+        board.engineBitboards.pieceBitboards.copyInto(bitboards.pieceBitboards)
+        mover = board.mover
+        capturedPieceBitboardType = BITBOARD_NONE
+    }
 
     fun makeMove(move: Int): Int {
 
@@ -83,104 +92,49 @@ class SeeBoard(board: EngineBoard) {
     }
     
     fun getLvaCaptureMove(square: Int): Int {
+        val pieces = bitboards.pieceBitboards
+        val white = mover == Colour.WHITE
+        val own = if (white) BITBOARD_WP else BITBOARD_BP
+        val enemy = if (white) BITBOARD_BP else BITBOARD_WP
+        val occupied = bitboards.getWhitePieces() or bitboards.getBlackPieces()
+        val king = numberOfTrailingZeros(pieces[own + BITBOARD_WK])
+        val target = 1L shl square
 
-        pawnCaptures(square).also { if (it != 0) return it }
-        knightCaptures(square).also { if (it != 0) return it }
-
-        val whiteBitboard = bitboards.getWhitePieces()
-        val blackBitboard = bitboards.getBlackPieces()
-        val allBitboard = whiteBitboard or blackBitboard
-        val moverBitboard = if (mover == Colour.WHITE) whiteBitboard else blackBitboard
-
-        val friendlyBitboardInverted = moverBitboard.inv()
-        bishopCaptures(square, allBitboard, friendlyBitboardInverted).also { if (it != 0) return it }
-        rookCaptures(square, allBitboard, friendlyBitboardInverted).also { if (it != 0) return it }
-        queenCaptures(square, allBitboard, friendlyBitboardInverted).also { if (it != 0) return it }
-        kingCaptures(square).also { if (it != 0) return it }
-
-        return 0
-    }
-
-    private fun pawnCaptures(square: Int): Int {
-        val pawnLocations = bitboards.pieceBitboards[if (mover == Colour.WHITE) BITBOARD_WP else BITBOARD_BP]
-        val pawnCaptureMoves = if (mover == Colour.WHITE) blackPawnMovesCapture[square] else whitePawnMovesCapture[square]
-        if (square >= 56 || square <= 7)
-            applyToFirstSquare(pawnCaptureMoves and pawnLocations) {
-                return ((it shl 16) or square) or PROMOTION_PIECE_TOSQUARE_MASK_QUEEN
+        fun firstLegal(attackers: Long, promotion: Int = 0): Int {
+            applyToSquares(attackers) { from ->
+                val kingAfter = if (from == king) square else king
+                val after = (occupied xor (1L shl from)) or target
+                if (!kingAttackedAfter(kingAfter, after, enemy, target))
+                    return (from shl 16) or square or promotion
             }
-        else
-            applyToFirstSquare(pawnCaptureMoves and pawnLocations) {
-                return ((it shl 16) or square)
-            }
-        return 0
-    }
-
-    private fun kingCaptures(square: Int): Int {
-        val kingLocation = bitboards.pieceBitboards[if (mover == Colour.WHITE) BITBOARD_WK else BITBOARD_BK]
-        if (kingMoves[square] and kingLocation != 0L) return ((numberOfTrailingZeros(kingLocation) shl 16) or square)
-        return 0
-    }
-
-    private fun knightCaptures(square: Int): Int {
-        val knightLocations = bitboards.pieceBitboards[if (mover == Colour.WHITE) BITBOARD_WN else BITBOARD_BN]
-        applyToFirstSquare(knightMoves[square] and knightLocations) { capturingKnightSquare ->
-            return ((capturingKnightSquare shl 16) or square)
+            return 0
         }
-        return 0
+
+        val pawns = if (white) blackPawnMovesCapture[square] else whitePawnMovesCapture[square]
+        val promotion = if (square < 8 || square >= 56) PROMOTION_PIECE_TOSQUARE_MASK_QUEEN else 0
+        firstLegal(pawns and pieces[own + BITBOARD_WP], promotion).also { if (it != 0) return it }
+        firstLegal(knightMoves[square] and pieces[own + BITBOARD_WN]).also { if (it != 0) return it }
+        val bishopRay = bishopAttacks(occupied, square)
+        firstLegal(bishopRay and pieces[own + BITBOARD_WB]).also { if (it != 0) return it }
+        val rookRay = rookAttacks(occupied, square)
+        firstLegal(rookRay and pieces[own + BITBOARD_WR]).also { if (it != 0) return it }
+        val queens = pieces[own + BITBOARD_WQ]
+        firstLegal(rookRay and queens).also { if (it != 0) return it }
+        firstLegal(bishopRay and queens).also { if (it != 0) return it }
+        return firstLegal(kingMoves[square] and pieces[own + BITBOARD_WK])
     }
 
-    private fun bishopCaptures(square: Int, allBitboard: Long, friendlyBitboardInverted: Long) =
-        generateSliderMoves(
-                if (mover == Colour.WHITE) bitboards.pieceBitboards[BITBOARD_WB] else bitboards.pieceBitboards[BITBOARD_BB],
-                MagicBitboards.bishopVars,
-                allBitboard,
-                friendlyBitboardInverted,
-                square
-        )
-
-    private fun rookCaptures(square: Int, allBitboard: Long, friendlyBitboardInverted: Long) =
-        generateSliderMoves(
-                if (mover == Colour.WHITE) bitboards.pieceBitboards[BITBOARD_WR] else bitboards.pieceBitboards[BITBOARD_BR],
-                MagicBitboards.rookVars,
-                allBitboard,
-                friendlyBitboardInverted,
-                square
-        )
-
-    private fun queenCaptures(square: Int, allBitboard: Long, friendlyBitboardInverted: Long): Int {
-        val queenLocations = if (mover == Colour.WHITE) bitboards.pieceBitboards[BITBOARD_WQ] else bitboards.pieceBitboards[BITBOARD_BQ]
-        generateSliderMoves(
-                queenLocations,
-                MagicBitboards.rookVars,
-                allBitboard,
-                friendlyBitboardInverted,
-                square
-        ).also { if (it != 0) return it }
-
-        generateSliderMoves(
-                queenLocations,
-                MagicBitboards.bishopVars,
-                allBitboard,
-                friendlyBitboardInverted,
-                square
-        ).also { if (it != 0) return it }
-
-        return 0
-    }
-
-    private fun generateSliderMoves(
-            bitboard: Long,
-            magicVars: MagicVars,
-            allBitboard: Long,
-            friendlyBitboardInverted: Long,
-            toSquare: Int
-    ): Int {
-        applyToSquares(bitboard) {
-            val moveToBitboard = magicVars.moves[it][((allBitboard and magicVars.mask[it]) *
-                            magicVars.number[it] ushr magicVars.shift[it]).toInt()] and friendlyBitboardInverted
-
-            if (moveToBitboard and (1L shl toSquare) != 0L) return ((it shl 16) or toSquare)
-        }
-        return 0
+    // Use the current exchange position. The source is vacant, the target remains
+    // occupied by our recapturer, and the captured enemy piece cannot give check.
+    private fun kingAttackedAfter(king: Int, occupied: Long, enemy: Int, captured: Long): Boolean {
+        val p = bitboards.pieceBitboards
+        val alive = captured.inv()
+        val pawns = if (enemy == BITBOARD_WP) blackPawnMovesCapture[king] else whitePawnMovesCapture[king]
+        if ((pawns and p[enemy + BITBOARD_WP] or
+                (knightMoves[king] and p[enemy + BITBOARD_WN]) or
+                (kingMoves[king] and p[enemy + BITBOARD_WK])) and alive != 0L) return true
+        val queens = p[enemy + BITBOARD_WQ]
+        return bishopAttacks(occupied, king) and (p[enemy + BITBOARD_WB] or queens) and alive != 0L ||
+               rookAttacks(occupied, king) and (p[enemy + BITBOARD_WR] or queens) and alive != 0L
     }
 }

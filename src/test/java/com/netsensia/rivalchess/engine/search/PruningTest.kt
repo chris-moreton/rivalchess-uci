@@ -1,0 +1,115 @@
+package com.netsensia.rivalchess.engine.search
+
+import com.netsensia.rivalchess.config.*
+import com.netsensia.rivalchess.consts.FEN_START_POS
+import com.netsensia.rivalchess.engine.board.*
+import com.netsensia.rivalchess.engine.eval.NnueNetwork
+import com.netsensia.rivalchess.engine.eval.evaluate
+import com.netsensia.rivalchess.engine.hash.TranspositionTable.Companion.NO_EVAL
+import com.netsensia.rivalchess.model.Board
+import org.junit.Assert.*
+import org.junit.Test
+
+@OptIn(ExperimentalUnsignedTypes::class)
+class PruningTest {
+    private fun fresh(fen: String = FEN_START_POS, network: NnueNetwork? = NnueNetwork.bundled) =
+        Search(System.out, Board.fromFen(fen), 1, network).apply {
+            useOpeningBook = false
+            setMillisToThink(MAX_SEARCH_MILLIS)
+            initSearchVariables()
+        }
+
+    @Test fun quietBudgetCountsPreviouslySearchedQuietsAndProtectsImprovingNodes() {
+        assertFalse(tooManyQuiets(1, 0, false))
+        assertFalse(tooManyQuiets(1, 3, false))
+        assertTrue(tooManyQuiets(1, 4, false))
+        assertFalse(tooManyQuiets(1, 8, true))
+        assertTrue(tooManyQuiets(1, 9, true))
+        assertTrue(tooManyQuiets(5, 14, false))
+        assertFalse(tooManyQuiets(6, 99, false))
+    }
+
+    @Test fun logarithmicReductionsProtectEarlyTacticalAndPromisingMoves() {
+        fun r(d: Int = 8, m: Int = 16, pv: Boolean = false, up: Boolean = false,
+              refute: Boolean = false, cap: Boolean = false, hist: Int = 0) =
+            lateReduction(d, m, pv, up, refute, cap, hist)
+        assertEquals(0, r(m = 1))
+        assertEquals(0, r(d = 2))
+        assertTrue(r() > r(m = 2))
+        assertEquals(r() - 1, r(pv = true))
+        assertEquals(r() - 1, r(up = true))
+        assertEquals(r() - 1, r(refute = true))
+        assertEquals(r() - 1, r(hist = 3084))
+        assertEquals(1, r(cap = true))
+        assertEquals(0, r(cap = true, hist = 8192))
+        assertEquals(1, r(d = 3, m = 100, hist = -24000))
+    }
+
+    @Test fun quietFutilityHasStrictDepthAndAlphaEdgesAndSearchesAFirstMove() {
+        assertFalse(futileQuiet(1, 0, 54))
+        assertTrue(futileQuiet(1, 0, 55))
+        assertFalse(futileQuiet(5, 10, 180))
+        assertTrue(futileQuiet(5, 10, 181))
+        assertFalse(futileQuiet(6, 0, 500))
+        val s = fresh(network = null)
+        val alpha = evaluate(s.engineBoard) + 100  // above futility, below the razor trigger
+        val result = s.search(1, 1, alpha, alpha + 1, 0, false)
+        assertTrue(s.nodes > 1)
+        assertTrue(result.height > 0)
+        assertTrue(result.score < alpha)
+    }
+
+    @Test fun razorVerifiesWithCapturesBeforeReturningALowScore() {
+        val s = fresh(network = null)
+        val eval = evaluate(s.engineBoard)
+        val alpha = eval + RAZOR_MARGIN + 1
+        assertEquals(eval, s.search(1, 1, alpha, alpha + 1, 0, false).score)
+        assertEquals(2L, s.nodes)
+        val tactical = fresh("3q2k1/8/8/8/8/8/8/3R2K1 w - - 0 1", network = null)
+        assertTrue(evaluate(tactical.engineBoard) + RAZOR_MARGIN < 0)
+        assertTrue(tactical.search(1, 1, 0, 1, 0, false).score >= 1)
+        assertTrue(tactical.nodes > 2)
+    }
+
+    @Test fun reverseFutilityCutsARealScoutButPreservesTerminalAndPv() {
+        assertEquals(38, reverseFutilityMargin(1, true))
+        assertEquals(152, reverseFutilityMargin(2, false))
+        assertFalse(selectiveWindow(-200, 200, false))
+        assertFalse(selectiveWindow(10, 11, true))
+        assertFalse(selectiveWindow(-9000, -8999, false))
+        val s = fresh(network = null)
+        val value = evaluate(s.engineBoard)
+        assertEquals(value - 76, s.search(1, 1, value - 77, value - 76, 0, false).score)
+        assertEquals(1L, s.nodes)
+        val stalemate = fresh("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1")
+        assertEquals(0, stalemate.search(2, 1, -3001, -3000, 0, false).score)
+    }
+
+    @Test fun improvingNeedsStrictProgressWithTwoComparableRealPlies() {
+        val s = fresh()
+        assertFalse(s.isImproving(0))
+        s.evalAtPly[2] = 30
+        assertFalse(s.isImproving(2))
+        s.evalAtPly[0] = 29
+        assertTrue(s.isImproving(2))
+        s.engineBoard.makeNullMove(1)
+        assertFalse(s.isImproving(2))
+        s.engineBoard.unMakeNullMove(1)
+        s.evalAtPly[0] = 30
+        assertFalse(s.isImproving(2))
+        s.evalAtPly[2] = NO_EVAL
+        assertFalse(s.isImproving(2))
+    }
+
+    @Test fun evalBelongsToTheCurrentLineAndSurvivesChildSearches() {
+        val s = fresh(network = null)
+        val eval = evaluate(s.engineBoard)
+        s.search(3, 1, -1000, 1000, 0, false)
+        assertEquals(eval, s.evalAtPly[1])
+        s.initSearchVariables()
+        assertTrue(s.evalAtPly.all { it == NO_EVAL })
+        s.setBoard(Board.fromFen("4k3/8/8/8/4r3/8/8/4K3 w - - 0 1"))
+        s.search(1, 1, -1000, 1000, 0, true)
+        assertEquals(NO_EVAL, s.evalAtPly[1])
+    }
+}

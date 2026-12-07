@@ -10,17 +10,29 @@ import com.netsensia.rivalchess.engine.search.toSquare
 import com.netsensia.rivalchess.model.Colour
 
 @kotlin.ExperimentalUnsignedTypes
-class StaticExchangeEvaluator {
+class StaticExchangeEvaluator internal constructor(private val scratch: SeeBoard?) {
+    constructor() : this(null)
 
     fun staticExchangeEvaluation(board: EngineBoard, compactMove: Int): Int {
 
         if (board.makeMove(compactMove, false, updateHash = false)) {
             val materialBalance = materialBalanceFromMoverPerspective(board)
             board.unMakeMove(false)
-            val seeBoard = SeeBoard(board)
+            val seeBoard = scratch?.also { it.reset(board) } ?: SeeBoard(board)
             return -seeSearch(seeBoard, toSquare(compactMove), -(materialBalance + seeBoard.makeMove(compactMove))) - materialBalance
         }
         return -Int.MAX_VALUE
+    }
+
+    /** Called with a legal quiet move already made. The opponent can decline
+     * the exchange; the moving side starts with zero immediate material gain. */
+    internal fun quietSeeAfterMove(board: EngineBoard, square: Int): Int {
+        if (!board.engineBitboards.isSquareAttackedBy(square, board.mover)) return 0
+        val seeBoard = scratch?.also { it.reset(board) } ?: SeeBoard(board)
+        val first = seeBoard.getLvaCaptureMove(square)
+        if (first == 0 || !board.makeMove(first, false, updateHash = false)) return 0
+        board.unMakeMove(false)
+        return -seeSearch(seeBoard, square, 0)
     }
 
     private fun seeSearch(seeBoard: SeeBoard, captureSquare: Int, materialBalance: Int): Int {

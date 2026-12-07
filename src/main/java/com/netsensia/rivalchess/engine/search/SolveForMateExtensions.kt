@@ -6,7 +6,6 @@ import com.netsensia.rivalchess.engine.board.*
 
 @kotlin.ExperimentalUnsignedTypes
 fun Search.solveForMate(board: EngineBoard, maxPly: Int): SearchPath? {
-    abortingSearch = false
     for (i in 1..maxPly) {
         if (!abortingSearch) {
             val path = solveForMateSearcher(board, 0, i)
@@ -18,30 +17,37 @@ fun Search.solveForMate(board: EngineBoard, maxPly: Int): SearchPath? {
 
 @kotlin.ExperimentalUnsignedTypes
 fun Search.solveForMateSearcher(board: EngineBoard, ply: Int, maxPly: Int): SearchPath {
-    nodes ++
+    uciRequest?.let { if (ply > it.selDepth) it.selDepth = ply }
+    if (enterNode()) return SearchPath()
     var numMoves = 0
     var numLegalMoves = 0
     val bestPath = SearchPath().withScore(-Int.MAX_VALUE)
 
     if (ply == maxPly) return SearchPath().withScore(if (board.isGameOver() && board.isCheck(board.mover)) -VALUE_MATE else 0)
 
-    val moves = board.moveGenerator().generateLegalMoves().moves
+    if (uciRequest?.mate != null && (board.halfMoveCount >= 100 || board.hasInsufficientMaterial() ||
+            board.isSearchRepetition(board.numMovesMade - ply))) {
+        return SearchPath().withScore(if (board.isGameOver() && board.isCheck(board.mover)) -VALUE_MATE else 0)
+    }
 
-    abortIfTimeIsUp()
+    val moves = board.moveGenerator().generateLegalMoves().moves
 
     moveSequence(moves).forEach {
         val move = moveNoScore(it)
 
         if (abortingSearch) return SearchPath()
 
-        if (board.makeMove(move)) {
+        if ((ply != 0 || uciRequest?.moves?.contains(move) != false) && board.makeMove(move)) {
             numLegalMoves ++
 
             val newPath = solveForMateSearcher(board, ply + 1, maxPly).also { path ->
                 path.score = adjustedMateScore(-path.score)
             }
 
-            if (abortingSearch) return SearchPath()
+            if (abortingSearch) {
+                board.unMakeMove()
+                return SearchPath()
+            }
 
             if (newPath.score > bestPath.score) {
                 bestPath.setPath(move, newPath)

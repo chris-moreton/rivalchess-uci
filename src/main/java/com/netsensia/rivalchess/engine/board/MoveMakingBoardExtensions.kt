@@ -36,7 +36,16 @@ fun EngineBoard.makeMove(compactMove: Int, ignoreCheck: Boolean = false, updateH
     val movePiece = getBitboardTypeOfPieceOnSquare(moveFrom, mover)
     val targetSquarePiece = getBitboardTypeOfPieceOnSquare(moveTo, mover.opponent())
 
-    val moveDetail = MoveDetail()
+    val layout = castling960
+    val castle = if (layout != null && (movePiece == BITBOARD_WK || movePiece == BITBOARD_BK) &&
+        getBitboard(BITBOARD_FRIENDLY) and (1L shl moveTo) != 0L) {
+        val candidate = layout.at(moveTo) ?: return false
+        if (candidate.move != compactMove || castlePrivileges and candidate.right == 0 ||
+            !candidate.legal(engineBitboards)) return false
+        candidate
+    } else null
+
+    val moveDetail = moveHistory[numMovesMade] ?: MoveDetail().also { moveHistory[numMovesMade] = it }
     moveDetail.capturePiece = targetSquarePiece
     moveDetail.move = compactMove
     moveDetail.hashValue = boardHashObject.trackedHashValue
@@ -44,16 +53,18 @@ fun EngineBoard.makeMove(compactMove: Int, ignoreCheck: Boolean = false, updateH
     moveDetail.enPassantBitboard = engineBitboards.pieceBitboards[BITBOARD_ENPASSANTSQUARE]
     moveDetail.castlePrivileges = castlePrivileges
     moveDetail.movePiece = movePiece
-
-    moveHistory[numMovesMade] = moveDetail
+    moveDetail.castle960 = castle
 
     halfMoveCount++
     engineBitboards.setPieceBitboard(BITBOARD_ENPASSANTSQUARE, 0)
 
-    engineBitboards.movePiece(movePiece, compactMove)
-
-    // moveDetail.capturePiece gets updated here
-    makeNonTrivialMoveTypeAdjustments(moveFrom, moveTo, compactMove, targetSquarePiece, movePiece)
+    if (castle != null) {
+        castle.toggle(engineBitboards)
+        castlePrivileges = castlePrivileges and (if (mover == Colour.WHITE) CASTLEPRIV_WNONE else CASTLEPRIV_BNONE)
+    } else {
+        engineBitboards.movePiece(movePiece, compactMove)
+        makeNonTrivialMoveTypeAdjustments(moveFrom, moveTo, compactMove, targetSquarePiece, movePiece)
+    }
 
     numMovesMade++
     mover = mover.opponent()
@@ -65,7 +76,11 @@ fun EngineBoard.makeMove(compactMove: Int, ignoreCheck: Boolean = false, updateH
         return false
     }
 
-    if (updateHash) boardHashObject.move(compactMove, movePiece, targetSquarePiece)
+    accumulator?.sync(engineBitboards.pieceBitboards)
+    if (updateHash) {
+        if (castle != null) boardHashObject.moveCastle960(castle.pieceHashDelta)
+        else boardHashObject.move(compactMove, movePiece, targetSquarePiece)
+    }
 
     return true
 }
@@ -84,7 +99,9 @@ fun EngineBoard.unMakeMove(updateHash: Boolean = true) {
     if (updateHash) boardHashObject.unMove(this)
 
     // deal with en passants first, they are special moves as well as capture moves, so just get them out of the way
-    if (!unMakeEnPassants(moveMade.enPassantBitboard, moveMade.movePiece, fromMask, toMask)) {
+    val castle = moveMade.castle960
+    if (castle != null) castle.toggle(engineBitboards)
+    else if (!unMakeEnPassants(moveMade.enPassantBitboard, moveMade.movePiece, fromMask, toMask)) {
 
         // put capture piece back on toSquare, we don't get here if an en passant has just been unmade
         replaceCapturedPiece(moveMade.capturePiece, toMask)
@@ -96,10 +113,11 @@ fun EngineBoard.unMakeMove(updateHash: Boolean = true) {
             val movePiece = replaceMovedPiece(moveMade.movePiece, fromMask, toMask)
 
             // for castles, replace the rook
-            replaceCastledRook(fromMask, toMask, movePiece)
+            if (castling960 == null) replaceCastledRook(fromMask, toMask, movePiece)
         }
     }
     calculateSupplementaryBitboards()
+    accumulator?.sync(engineBitboards.pieceBitboards)
 }
 
 @kotlin.ExperimentalUnsignedTypes
@@ -173,12 +191,12 @@ private fun EngineBoard.replaceMovedPiece(movePiece: Int, fromMask: Long, toMask
 private fun EngineBoard.makeNonTrivialMoveTypeAdjustments(moveFrom: Int, moveTo: Int, compactMove: Int, capturePiece: Int, movePiece: Int) {
     if (mover == Colour.WHITE) {
         if (movePiece == BITBOARD_WP) makeSpecialWhitePawnMoveAdjustments(compactMove)
-        else if (movePiece == BITBOARD_WR) adjustCastlePrivilegesForWhiteRookMove(moveFrom)
+        else if (movePiece == BITBOARD_WR) removeRookRight(moveFrom)
         else if (movePiece == BITBOARD_WK) adjustKingVariablesForWhiteKingMove(compactMove)
         if (capturePiece != BITBOARD_NONE) makeAdjustmentsFollowingCaptureOfBlackPiece(capturePiece, moveTo)
     } else {
         if (movePiece == BITBOARD_BP) makeSpecialBlackPawnMoveAdjustments(compactMove)
-        else if (movePiece == BITBOARD_BR) adjustCastlePrivilegesForBlackRookMove(moveFrom)
+        else if (movePiece == BITBOARD_BR) removeRookRight(moveFrom)
         else if (movePiece == BITBOARD_BK) adjustKingVariablesForBlackKingMove(compactMove)
         if (capturePiece != BITBOARD_NONE) makeAdjustmentsFollowingCaptureOfWhitePiece(capturePiece, moveTo)
     }
@@ -193,10 +211,7 @@ private fun EngineBoard.makeAdjustmentsFollowingCaptureOfWhitePiece(capturePiece
     val toMask = 1L shl moveTo
 
     engineBitboards.xorPieceBitboard(capturePiece, toMask)
-    if (capturePiece == BITBOARD_WR) {
-        if (toMask == WHITEKINGSIDEROOKMASK) castlePrivileges = castlePrivileges and CASTLEPRIV_WK.inv()
-        else if (toMask == WHITEQUEENSIDEROOKMASK) castlePrivileges = castlePrivileges and CASTLEPRIV_WQ.inv()
-    }
+    if (capturePiece == BITBOARD_WR) removeRookRight(moveTo)
 }
 
 @kotlin.ExperimentalUnsignedTypes
@@ -204,15 +219,12 @@ private fun EngineBoard.adjustKingVariablesForBlackKingMove(compactMove: Int) {
     val fromMask = 1L shl (compactMove ushr 16)
     val toMask = 1L shl (compactMove and 63)
     castlePrivileges = castlePrivileges and CASTLEPRIV_BNONE
+    if (castling960 != null) return
     if (toMask or fromMask == BLACKKINGSIDECASTLEMOVEMASK) engineBitboards.xorPieceBitboard(BITBOARD_BR, BLACKKINGSIDECASTLEROOKMOVE)
     else if (toMask or fromMask == BLACKQUEENSIDECASTLEMOVEMASK) engineBitboards.xorPieceBitboard(BITBOARD_BR, BLACKQUEENSIDECASTLEROOKMOVE)
 }
 
-@kotlin.ExperimentalUnsignedTypes
-private fun EngineBoard.adjustCastlePrivilegesForBlackRookMove(moveFrom: Int) {
-    if (moveFrom == Square.A8.bitRef) castlePrivileges = castlePrivileges and CASTLEPRIV_BQ.inv() else
-        if (moveFrom == Square.H8.bitRef) castlePrivileges = castlePrivileges and CASTLEPRIV_BK.inv()
-}
+
 
 @kotlin.ExperimentalUnsignedTypes
 private fun EngineBoard.makeSpecialBlackPawnMoveAdjustments(compactMove: Int) {
@@ -252,12 +264,7 @@ private fun EngineBoard.makeAdjustmentsFollowingCaptureOfBlackPiece(capturePiece
     moveHistory[numMovesMade]!!.capturePiece = capturePiece
     halfMoveCount = 0
     engineBitboards.xorPieceBitboard(capturePiece, toMask)
-    if (capturePiece == BITBOARD_BR) {
-        if (toMask == BLACKKINGSIDEROOKMASK)
-            castlePrivileges = castlePrivileges and CASTLEPRIV_BK.inv()
-        else if (toMask == BLACKQUEENSIDEROOKMASK)
-            castlePrivileges = castlePrivileges and CASTLEPRIV_BQ.inv()
-    }
+    if (capturePiece == BITBOARD_BR) removeRookRight(moveTo)
 }
 
 @kotlin.ExperimentalUnsignedTypes
@@ -265,6 +272,7 @@ private fun EngineBoard.adjustKingVariablesForWhiteKingMove(compactMove: Int) {
     val fromMask = 1L shl (compactMove ushr 16)
     val toMask = 1L shl (compactMove and 63)
     castlePrivileges = castlePrivileges and CASTLEPRIV_WNONE
+    if (castling960 != null) return
     if (toMask or fromMask == WHITEKINGSIDECASTLEMOVEMASK) {
         engineBitboards.xorPieceBitboard(BITBOARD_WR, WHITEKINGSIDECASTLEROOKMOVE)
     } else if (toMask or fromMask == WHITEQUEENSIDECASTLEMOVEMASK) {
@@ -272,13 +280,7 @@ private fun EngineBoard.adjustKingVariablesForWhiteKingMove(compactMove: Int) {
     }
 }
 
-@kotlin.ExperimentalUnsignedTypes
-private fun EngineBoard.adjustCastlePrivilegesForWhiteRookMove(moveFrom: Int) {
-    if (moveFrom == Square.A1.bitRef)
-        castlePrivileges = castlePrivileges and CASTLEPRIV_WQ.inv()
-    else if (moveFrom == Square.H1.bitRef)
-        castlePrivileges = castlePrivileges and CASTLEPRIV_WK.inv()
-}
+
 
 @kotlin.ExperimentalUnsignedTypes
 private fun EngineBoard.makeSpecialWhitePawnMoveAdjustments(compactMove: Int) {
@@ -307,4 +309,17 @@ private fun EngineBoard.makeSpecialWhitePawnMoveAdjustments(compactMove: Int) {
         }
         engineBitboards.xorPieceBitboard(BITBOARD_WP, toMask)
     }
+}
+
+@kotlin.ExperimentalUnsignedTypes
+private fun EngineBoard.removeRookRight(square: Int) {
+    val layout = castling960
+    val right = if (layout != null) layout.at(square)?.right ?: 0 else when (square) {
+        Square.H1.bitRef -> CASTLEPRIV_WK
+        Square.A1.bitRef -> CASTLEPRIV_WQ
+        Square.H8.bitRef -> CASTLEPRIV_BK
+        Square.A8.bitRef -> CASTLEPRIV_BQ
+        else -> 0
+    }
+    castlePrivileges = castlePrivileges and right.inv()
 }
