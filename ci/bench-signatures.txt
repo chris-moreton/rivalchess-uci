@@ -1,0 +1,6 @@
+# Depth-5 bench signatures (total nodes over the 21 positions in bench.fen).
+# A change to search or evaluation legitimately moves these numbers. When it
+# does, update this file in the same pull request and say why in the
+# description. A signature that moves when you did not expect it is a bug.
+default 103242
+original 104043

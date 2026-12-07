@@ -1,0 +1,100 @@
+name: Continuous integration
+
+# Runs on every pull request and on every push to master. Both jobs must be
+# green before a pull request can merge (branch protection on master).
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Build and unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # Compiles, runs every JUnit test (PerftTest, Chess960Test, search,
+      # evaluation, strength levels, rating, UCI) and assembles the jar.
+      - name: Build and test
+        run: ./gradlew build --console=plain
+
+      - name: Upload the test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: |
+            build/reports/tests/test
+            build/test-results/test
+          if-no-files-found: warn
+
+      - name: Upload the built jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-jar
+          path: build/libs/rivalchess-*.jar
+          if-no-files-found: error
+
+  engine:
+    name: Engine checks on the built jar
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install python-chess for the protocol suite
+        run: python -m pip install --quiet chess==2.0.0
+
+      - name: Download the built jar
+        uses: actions/download-artifact@v4
+        with:
+          name: engine-jar
+          path: build/libs
+
+      # Bench signatures, perft against published counts (standard and
+      # Chess960), the black-box UCI protocol suite in both evaluation modes,
+      # and the app example compiled against the jar alone.
+      - name: Run the engine checks
+        run: ci/engine-checks.sh "$(ls build/libs/rivalchess-*.jar)"
+
+      - name: Upload the protocol logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: protocol-logs
+          path: protocol-*.log
+          if-no-files-found: ignore
