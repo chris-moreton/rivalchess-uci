@@ -85,3 +85,7 @@ and bypasses the orthodox opening book. The same H64 evaluation is used.
 
 For a move-generation check, run `java -jar rivalchess.jar perft960 5 "FEN"`
 with the desired six-field FEN. The normal `perft` command uses orthodox rules.
+
+For Android game controllers, use the Java-facing `RivalEngine` facade.
+The migration guide maps the 1.7 calls, including history replay, cancellation,
+Chess960 moves and player ratings. [Android integration guide](docs/android-integration.md)
