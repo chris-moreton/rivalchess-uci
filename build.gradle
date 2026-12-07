@@ -11,16 +11,18 @@ version = project.hasProperty('version') && project.property('version') != 'unsp
     : uci_version
 
 java {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
 }
 
 jar {
     archiveBaseName.set("rivalchess")
-    from {
+    from({
         configurations.runtimeClasspath.collect {
             it.isDirectory() ? it : zipTree(it)
         }
+    }) {
+        exclude("module-info.class", "META-INF/versions/**")
     }
     manifest {
         attributes(
@@ -55,6 +57,11 @@ test {
 
 kotlin {
     compilerOptions {
-        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8
+        freeCompilerArgs.add("-Xjdk-release=8")
     }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.release.set(8)
 }
