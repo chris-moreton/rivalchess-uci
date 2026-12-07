@@ -137,7 +137,16 @@ class LimitedStrengthTest {
             1200 to StrengthParameters(256, 0, 1), 1400 to StrengthParameters(512, 0, 1),
             1591 to StrengthParameters(1024, 0, 1), 1600 to StrengthParameters(1065, 0, 1),
             2800 to StrengthParameters(97293, 0, 1))
-        for ((elo, expected) in levels) assertEquals(expected, StrengthParameters.forElo(elo))
+        for ((elo, expected) in levels)
+            assertEquals(expected, StrengthParameters.forEvaluator(elo, 0, h64 = false))
+        val h64 = mapOf(796 to StrengthParameters(1024, 100, 7), 938 to StrengthParameters(1830, 79, 6),
+            948 to StrengthParameters(2048, 75, 6), 968 to StrengthParameters(2155, 73, 6),
+            1000 to StrengthParameters(2339, 70, 5), 1032 to StrengthParameters(2538, 67, 5))
+        for ((elo, expected) in h64) assertEquals(expected, StrengthParameters.forElo(elo))
+        for (elo in (400..704) + (1136..2800)) {
+            for (seed in listOf(0, 2))
+                assertEquals(StrengthParameters.forEvaluator(elo, seed, h64 = false), StrengthParameters.forElo(elo, seed))
+        }
         for (band in listOf(400..1136, 1200..2800)) {
             val profiles = band.map { StrengthParameters.forElo(it) }
             assertTrue(profiles.zipWithNext().all { (a,b) ->

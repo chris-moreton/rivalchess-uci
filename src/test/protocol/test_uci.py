@@ -91,7 +91,7 @@ class Driver:
         self.send(f"setoption name {name}" + (f" value {value}" if value else ""))
 
 
-def exercise(d):
+def exercise(d, original=False):
     d.send("   ignored\tuci    ")
     ids = d.until("uciok")
     opts = {line[12:].split(" type ")[0]: line for line in ids if line.startswith("option name ")}
@@ -168,8 +168,9 @@ def exercise(d):
     limited = d.finish({"h2h4", "a2a4"})
     assert re.search(r" nodes 256 ", limited[-2])
     d.option("Rival_LimitParams", "auto")
-    for elo, budget in [(800, 926), (1000, 1830), (1200, 256),
-                        (1400, 512), (1600, 1065), (2600, 48120)]:
+    noisy = [(800, 926), (968, 1645), (1000, 1830)] if original else [
+        (800, 1041), (968, 2155), (1000, 2339)]
+    for elo, budget in noisy + [(1200, 256), (1400, 512), (1600, 1065), (2600, 48120)]:
         d.option("UCI_Elo", str(elo))
         d.send("ucinewgame")
         d.pos()
@@ -272,7 +273,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     proc = start(args.jar, args.java, args.original)
     try:
-        exercise(Driver(proc))
+        exercise(Driver(proc), args.original)
     finally:
         if proc.poll() is None:
             proc.kill()

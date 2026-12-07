@@ -82,7 +82,8 @@ class Search(printStream: PrintStream, board: Board, initialHashMB: Int, val net
         set(value) { require(value >= -1); field = value }
     private fun limitedLevel(): StrengthParameters {
         val seed = strengthSeamSeed
-        return strengthOverride ?: StrengthParameters.forElo(strengthElo, if (seed >= 0) seed else gameSeamSeed)
+        return strengthOverride ?: StrengthParameters.forEvaluator(
+            strengthElo, if (seed >= 0) seed else gameSeamSeed, h64 = network?.width == 64)
     }
     @Volatile var strengthDelayMillis = 40
         set(value) { require(value in 0..2000); field = value }
