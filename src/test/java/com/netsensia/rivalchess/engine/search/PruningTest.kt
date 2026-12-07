@@ -1,7 +1,9 @@
 package com.netsensia.rivalchess.engine.search
 
 import com.netsensia.rivalchess.config.*
+import com.netsensia.rivalchess.consts.FEN_START_POS
 import com.netsensia.rivalchess.engine.board.*
+import com.netsensia.rivalchess.engine.eval.NnueNetwork
 import com.netsensia.rivalchess.engine.eval.evaluate
 import com.netsensia.rivalchess.engine.hash.TranspositionTable.Companion.NO_EVAL
 import com.netsensia.rivalchess.model.Board
@@ -10,13 +12,12 @@ import org.junit.Test
 
 @OptIn(ExperimentalUnsignedTypes::class)
 class PruningTest {
-    private fun fresh(fen: String? = null) = Search().apply {
-        useOpeningBook = false
-        setHashSizeMB(1)
-        if (fen != null) setBoard(Board.fromFen(fen))
-        setMillisToThink(MAX_SEARCH_MILLIS)
-        initSearchVariables()
-    }
+    private fun fresh(fen: String = FEN_START_POS, network: NnueNetwork? = NnueNetwork.bundled) =
+        Search(System.out, Board.fromFen(fen), 1, network).apply {
+            useOpeningBook = false
+            setMillisToThink(MAX_SEARCH_MILLIS)
+            initSearchVariables()
+        }
 
     @Test fun quietBudgetCountsPreviouslySearchedQuietsAndProtectsImprovingNodes() {
         assertFalse(tooManyQuiets(1, 0, false))
@@ -50,7 +51,7 @@ class PruningTest {
         assertFalse(futileQuiet(5, 10, 180))
         assertTrue(futileQuiet(5, 10, 181))
         assertFalse(futileQuiet(6, 0, 500))
-        val s = fresh()
+        val s = fresh(network = null)
         val alpha = evaluate(s.engineBoard) + 100  // above futility, below the razor trigger
         val result = s.search(1, 1, alpha, alpha + 1, 0, false)
         assertTrue(s.nodes > 1)
@@ -59,12 +60,12 @@ class PruningTest {
     }
 
     @Test fun razorVerifiesWithCapturesBeforeReturningALowScore() {
-        val s = fresh()
+        val s = fresh(network = null)
         val eval = evaluate(s.engineBoard)
         val alpha = eval + RAZOR_MARGIN + 1
         assertEquals(eval, s.search(1, 1, alpha, alpha + 1, 0, false).score)
         assertEquals(2L, s.nodes)
-        val tactical = fresh("3q2k1/8/8/8/8/8/8/3R2K1 w - - 0 1")
+        val tactical = fresh("3q2k1/8/8/8/8/8/8/3R2K1 w - - 0 1", network = null)
         assertTrue(evaluate(tactical.engineBoard) + RAZOR_MARGIN < 0)
         assertTrue(tactical.search(1, 1, 0, 1, 0, false).score >= 1)
         assertTrue(tactical.nodes > 2)
@@ -76,7 +77,7 @@ class PruningTest {
         assertFalse(selectiveWindow(-200, 200, false))
         assertFalse(selectiveWindow(10, 11, true))
         assertFalse(selectiveWindow(-9000, -8999, false))
-        val s = fresh()
+        val s = fresh(network = null)
         val value = evaluate(s.engineBoard)
         assertEquals(value - 76, s.search(1, 1, value - 77, value - 76, 0, false).score)
         assertEquals(1L, s.nodes)
@@ -101,7 +102,7 @@ class PruningTest {
     }
 
     @Test fun evalBelongsToTheCurrentLineAndSurvivesChildSearches() {
-        val s = fresh()
+        val s = fresh(network = null)
         val eval = evaluate(s.engineBoard)
         s.search(3, 1, -1000, 1000, 0, false)
         assertEquals(eval, s.evalAtPly[1])

@@ -3,6 +3,7 @@ package com.netsensia.rivalchess.engine.search
 import com.netsensia.rivalchess.config.*
 import com.netsensia.rivalchess.consts.*
 import com.netsensia.rivalchess.engine.board.*
+import com.netsensia.rivalchess.engine.eval.NnueNetwork
 import com.netsensia.rivalchess.engine.eval.evaluate
 import com.netsensia.rivalchess.model.Board
 import org.junit.Assert.*
@@ -10,15 +11,15 @@ import org.junit.Test
 
 @OptIn(ExperimentalUnsignedTypes::class)
 class HashBoundTest {
-    private fun newSearch(): Search = Search().apply {
-        setMillisToThink(MAX_SEARCH_MILLIS)
-        setHashSizeMB(1)
-        initSearchVariables()
-    }
+    private fun newSearch(network: NnueNetwork? = NnueNetwork.bundled): Search =
+        Search(System.out, Board.fromFen(FEN_START_POS), 1, network).apply {
+            setMillisToThink(MAX_SEARCH_MILLIS)
+            initSearchVariables()
+        }
 
     @Test fun quiescenceWindowEdgesAreBounds() {
         for (flag in listOf(LOWER, UPPER, EXACT)) {
-            val s = newSearch()
+            val s = newSearch(network = null)
             val standPat = evaluate(s.engineBoard)
             val low = if (flag == UPPER) standPat else standPat - 1
             val high = if (flag == LOWER) standPat else standPat + 1
