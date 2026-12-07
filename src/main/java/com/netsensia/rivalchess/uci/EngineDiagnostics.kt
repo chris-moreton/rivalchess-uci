@@ -26,23 +26,10 @@ object EngineDiagnostics {
             val warm = Search(silent, Board.fromFen(FEN_START_POS), initialHashMB = 1, network = network)
             warm.isUciMode = true
             warm.useOpeningBook = false
-            if (network == null) {
-                warm.setSearchDepth(4)
-                warm.setNodesToSearch(1024)
-                warm.setMillisToThink(MAX_SEARCH_MILLIS)
-                warm.go()
-                return
-            }
-            // Exercise NNUE deltas, the timed request, and final legal PV before readyok.
-            // The node cap bounds each pass. The controller queues work on this disposable
-            // search and go() services it synchronously without touching the live worker.
-            val controller = UCIController(warm, 1, silent)
-            for (position in listOf("position startpos moves e2e4 e7e5 g1f3",
-                    "position fen r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1")) {
-                controller.processUCICommand(position)
-                controller.processUCICommand("go depth 10 nodes 16384 movetime 10000")
-                warm.go()
-            }
+            warm.setSearchDepth(4)
+            warm.setNodesToSearch(1024)
+            warm.setMillisToThink(MAX_SEARCH_MILLIS)
+            warm.go()
         }
     }
 

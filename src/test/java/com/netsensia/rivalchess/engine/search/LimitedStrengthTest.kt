@@ -139,11 +139,11 @@ class LimitedStrengthTest {
             2800 to StrengthParameters(97293, 0, 1))
         for ((elo, expected) in levels)
             assertEquals(expected, StrengthParameters.forEvaluator(elo, 0, h64 = false))
-        val h64 = mapOf(796 to StrengthParameters(1024, 100, 7), 938 to StrengthParameters(1830, 79, 6),
-            948 to StrengthParameters(2048, 75, 6), 968 to StrengthParameters(2155, 73, 6),
-            1000 to StrengthParameters(2339, 70, 5), 1032 to StrengthParameters(2538, 67, 5))
+        val h64 = mapOf(400 to StrengthParameters(376, 182, 10), 600 to StrengthParameters(608, 144, 8),
+            800 to StrengthParameters(1125, 97, 7), 968 to StrengthParameters(2155, 73, 6),
+            1000 to StrengthParameters(2222, 72, 6), 1045 to StrengthParameters(2538, 67, 5))
         for ((elo, expected) in h64) assertEquals(expected, StrengthParameters.forElo(elo))
-        for (elo in (400..704) + (1136..2800)) {
+        for (elo in 1136..2800) {
             for (seed in listOf(0, 2))
                 assertEquals(StrengthParameters.forEvaluator(elo, seed, h64 = false), StrengthParameters.forElo(elo, seed))
         }

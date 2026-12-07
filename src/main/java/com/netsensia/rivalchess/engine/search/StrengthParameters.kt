@@ -22,14 +22,15 @@ data class StrengthParameters(val nodes: Int, val temperature: Int, val candidat
         private fun knot(elo: Int, nodes: Int, temperature: Int = 0, candidates: Int = 1) =
             Knot(elo, StrengthParameters(nodes, temperature, candidates))
 
-        // Public Rival Elo, anchored against Stockfish 18 at 1400–1600 (NET-2092).
-        // The two outer knots bracket the supported 400–2800 interval for interpolation.
-        // Both evaluators use the same measured noisy profiles. H64 reaches four of them earlier.
-        private fun weakCurve(at1024: Int, at1830: Int, at2048: Int, at2538: Int) = listOf(knot(392, 256, 220, 12), knot(553, 384, 180, 10),
-            knot(704, 640, 140, 8), knot(at1024, 1024, 100, 7), knot(at1830, 1830, 79, 6),
-            knot(at2048, 2048, 75, 6), knot(at2538, 2538, 67, 5), knot(1136, 3174, 59, 5))
-        private val handwrittenWeak = weakCurve(826, 1000, 1015, 1080)
-        private val h64Weak = weakCurve(796, 938, 948, 1032)
+        // The final noisy profile is also the weak endpoint of the per-game seam.
+        private val seamWeak = knot(1136, 3174, 59, 5)
+        private val handwrittenWeak = listOf(knot(392, 256, 220, 12), knot(553, 384, 180, 10),
+            knot(704, 640, 140, 8), knot(826, 1024, 100, 7), knot(1000, 1830, 79, 6),
+            knot(1015, 2048, 75, 6), knot(1080, 2538, 67, 5), seamWeak)
+        // NET-2092, H64 grid 28. Keep the measured 968 profile and both seam endpoints.
+        private val h64Weak = listOf(knot(400, 376, 182, 10), knot(600, 608, 144, 8),
+            knot(800, 1125, 97, 7), knot(968, 2155, 73, 6), knot(1000, 2222, 72, 6),
+            knot(1045, 2538, 67, 5), seamWeak)
         private val pure = listOf(knot(1200, 256), knot(1400, 512), knot(1591, 1024),
             knot(1749, 2048), knot(1936, 4096), knot(2121, 8192), knot(2302, 16384),
             knot(2498, 32768), knot(2682, 65536), knot(2889, 131072))

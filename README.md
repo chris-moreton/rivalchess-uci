@@ -39,8 +39,8 @@ Run `java -jar build/libs/rivalchess-40.0.0.jar perft 3` for the starting positi
 ## Evaluation
 
 The engine uses the bundled scalar Chess768 H64 network by default.
-The UCI launcher preloads the weights and runs two silent, node-capped
-searches before reporting ready. The live game starts with its own history and hash.
+The UCI launcher preloads the weights and runs one silent search capped at
+depth four and 1,024 nodes before reporting ready. The live game starts with its own history and hash.
 Pass `--original` immediately after the jar name to use the settled handwritten
 evaluator, including for `--original bench`. A UCI session uses the evaluator
 chosen at startup. The in-session `bench` command uses that same selection.
@@ -59,8 +59,7 @@ about 1396 and 1600 respectively. Farther up the ladder, Rival 2600 matched
 about Stockfish 2420 with Stockfish at 0.1 seconds per move. The comparison
 covered Rival 1200–2600. In a separate H64 anchor run, Rival 1400, 1600
 and 2600 corresponded to Stockfish labels of about 1364, 1672 and 2608.
-H64 reaches its middle noisy profiles at lower displayed ratings than the
-handwritten evaluator. The 1136–1200 transition and the pure-node profiles
+H64 has its own weak-level calibration for ratings below 1136. The 1136–1200 transition and the pure-node profiles
 use the same settings in both evaluators. The unrestricted engine is the default.
 
 Levels from 1200 upward limit search by nodes per move. Below 1200 the engine
