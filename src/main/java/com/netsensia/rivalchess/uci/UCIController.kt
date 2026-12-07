@@ -3,7 +3,6 @@ package com.netsensia.rivalchess.uci
 import com.netsensia.rivalchess.config.*
 import com.netsensia.rivalchess.consts.FEN_START_POS
 import com.netsensia.rivalchess.engine.board.*
-import com.netsensia.rivalchess.util.getEngineMoveFromSimpleAlgebraic
 import com.netsensia.rivalchess.exception.IllegalFenException
 import com.netsensia.rivalchess.engine.search.Search
 import com.netsensia.rivalchess.engine.search.StrengthParameters
@@ -145,59 +144,18 @@ open class UCIController(private val search: Search, private val timeMultiple: I
         try {
             val fen = when (start.firstOrNull()) {
                 "startpos" -> FEN_START_POS
-                "fen" -> checkedFen(start.drop(1))
+                "fen" -> checkedFen(start.drop(1), chess960)
                 else -> throw IllegalArgumentException()
             }
             val line = args.drop(moveIndex + 1)
             verifier.setFen(fen, chess960)
-            require(!verifier.isCheck(verifier.mover.opponent()))
-            fun reserveHistory(board: EngineBoard) {
-                val needed = line.size + MAX_TREE_DEPTH + 2
-                if (needed > board.moveHistory.size) board.moveHistory = board.moveHistory.copyOf(needed)
-            }
-            reserveHistory(verifier)
-            val moves = line.map { token ->
-                require(moveToken.matches(token))
-                val move = getEngineMoveFromSimpleAlgebraic(token).compact
-                verifier.moveGenerator(moveBuffer).generateLegalMoves()
-                var index = 0
-                while (moveBuffer[index] != 0 && moveBuffer[index] != move) index++
-                require(moveBuffer[index] == move && verifier.makeMove(move))
-                move
-            }
+            val moves = verifier.replayChecked(line, moveBuffer)
             waitForSearchToComplete()
             search.setFen(fen, chess960)
-            reserveHistory(search.engineBoard)
+            search.engineBoard.reserveLineHistory(line.size)
             moves.forEach(search::makeMove)
         } catch (_: IllegalArgumentException) { error("invalid position") }
           catch (_: IllegalFenException) { error("invalid position") }
-    }
-
-    private fun checkedFen(f: List<String>): String {
-        require(f.size == 4 || f.size == 6)
-        val ranks = f[0].split('/')
-        require(ranks.size == 8 && f[0].count { it == 'K' } == 1 && f[0].count { it == 'k' } == 1)
-        require(ranks.all { rank -> rank.all { it in "prnbqkPRNBQK12345678" } &&
-            rank.sumOf { if (it.isDigit()) it.digitToInt() else 1 } == 8 })
-        require(ranks.first().none { it == 'p' || it == 'P' } && ranks.last().none { it == 'p' || it == 'P' })
-        require(f[0].count { it in "KQRBNP" } <= 16 && f[0].count { it in "kqrbnp" } <= 16)
-        require(f[1] in listOf("w", "b") && (chess960 || f[2] == "-" || f[2].matches(Regex("K?Q?k?q?"))))
-        val diagram = ranks.map { row -> row.map { if (it.isDigit()) ".".repeat(it.digitToInt()) else it.toString() }.joinToString("") }
-        if (!chess960) for (right in f[2].filter { it != '-' }) {
-            val row = diagram[if (right.isUpperCase()) 7 else 0]
-            val king = if (right.isUpperCase()) 'K' else 'k'
-            require(row[4] == king && row[if (right.lowercaseChar() == 'k') 7 else 0] ==
-                if (right.isUpperCase()) 'R' else 'r')
-        }
-        require(f[3] == "-" || f[3].matches(Regex(if (f[1] == "w") "[a-h]6" else "[a-h]3")))
-        if (f[3] != "-") {
-            val file = f[3][0] - 'a'
-            val white = f[1] == "w"
-            require(diagram[if (white) 2 else 5][file] == '.' &&
-                diagram[if (white) 3 else 4][file] == if (white) 'p' else 'P')
-        }
-        if (f.size == 6) require(f[4].toInt() in 0..10000 && f[5].toInt() in 1..1000000)
-        return (if (f.size == 4) f + listOf("0", "1") else f).joinToString(" ")
     }
 
     private fun go(args: List<String>) {
