@@ -62,7 +62,10 @@ class EngineBitboards() {
         if (colour == Colour.WHITE) pieceBitboards[BITBOARD_WB] or pieceBitboards[BITBOARD_WQ] else
             pieceBitboards[BITBOARD_BB] or pieceBitboards[BITBOARD_BQ]
 
-    fun isSquareAttackedBy(attackedSquare: Int, attacker: Colour): Boolean {
+    fun isSquareAttackedBy(attackedSquare: Int, attacker: Colour): Boolean =
+        isSquareAttackedBy(attackedSquare, attacker, pieceBitboards[BITBOARD_ALL])
+
+    internal fun isSquareAttackedBy(attackedSquare: Int, attacker: Colour, occupied: Long): Boolean {
 
         if (pieceBitboards[if (attacker == Colour.WHITE) BITBOARD_WN else BITBOARD_BN] and knightMoves[attackedSquare] != 0L ||
                 pieceBitboards[if (attacker == Colour.WHITE) BITBOARD_WK else BITBOARD_BK] and kingMoves[attackedSquare] != 0L ||
@@ -70,11 +73,11 @@ class EngineBitboards() {
                         getPawnMovesCaptureOfColour(attacker.opponent())[attackedSquare]) != 0L) return true
 
         applyToSquares(getBishopMovePiecesBitboard(attacker)) {
-            if (isBishopAttackingSquare(attackedSquare, it, pieceBitboards[BITBOARD_ALL])) return true
+            if (isBishopAttackingSquare(attackedSquare, it, occupied)) return true
         }
 
         applyToSquares(getRookMovePiecesBitboard(attacker)) {
-            if (isRookAttackingSquare(attackedSquare, it, pieceBitboards[BITBOARD_ALL])) return true
+            if (isRookAttackingSquare(attackedSquare, it, occupied)) return true
         }
 
         return false

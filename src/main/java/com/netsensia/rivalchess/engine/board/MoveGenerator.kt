@@ -17,6 +17,7 @@ class MoveGenerator @JvmOverloads constructor(
     var moves: IntArray = IntArray(MAX_LEGAL_MOVES)
 ) {
 
+    internal var castling960: Chess960Castling? = null
     val bitboards = engineBitboards.pieceBitboards
     var moveCount = 0
     private val allSquaresExceptFriendlyPieces = bitboards[BITBOARD_FRIENDLY].inv()
@@ -57,7 +58,12 @@ class MoveGenerator @JvmOverloads constructor(
     }
 
     private fun generateKingMoves(targets: Long, castles: Boolean) {
-        if (castles && mover == Colour.WHITE)
+        val layout = castling960
+        if (castles && layout != null) {
+            for (c in layout.castles)
+                if (c.colour == mover && castlePrivileges and c.right != 0 && c.legal(engineBitboards))
+                    moves[moveCount++] = c.move
+        } else if (castles && mover == Colour.WHITE)
             generateCastleMoves(
                     3, 4, Colour.BLACK,
                     CASTLEPRIV_WK, CASTLEPRIV_WQ,

@@ -12,11 +12,17 @@ class BoardHash {
 
     // The incremental tracker starts with the FEN's generic EP bit and thereafter
     // tracks pieces and the mover. Strip that initial bit before adding rule state.
-    fun key(board: EngineBoard): Long {
+    internal fun positionKey(board: EngineBoard): Long {
         val ep = board.getBitboard(BITBOARD_ENPASSANTSQUARE)
         val file = if (ep == 0L) 8 else java.lang.Long.numberOfTrailingZeros(ep) and 7
-        return trackedHashValue xor rootEpSalt xor CASTLING[board.castlePrivileges] xor EP[file] xor
-                RULE50[board.halfMoveCount.coerceIn(0, 100)]
+        return trackedHashValue xor rootEpSalt xor CASTLING[board.castlePrivileges] xor EP[file] xor (board.castling960?.hash(board.castlePrivileges) ?: 0L)
+    }
+
+    fun key(board: EngineBoard) = positionKey(board) xor RULE50[board.halfMoveCount.coerceIn(0, 100)]
+
+    internal fun moveCastle960(delta: Long) {
+        hashTracker.trackedBoardHashValue = hashTracker.trackedBoardHashValue xor delta
+        hashTracker.nullMove() // Switch the mover after applying both piece displacements.
     }
 
     fun probe(board: EngineBoard) = table.probe(key(board))

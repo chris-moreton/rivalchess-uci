@@ -32,7 +32,7 @@ fun EngineBoard.isSquareEmpty(bitRef: Int) = engineBitboards.pieceBitboards[BITB
 @kotlin.ExperimentalUnsignedTypes
 fun EngineBoard.isCapture(move: Int): Boolean {
     val toSquare = move and 63
-    return !isSquareEmpty(toSquare) ||
+    return getBitboard(BITBOARD_ENEMY) and (1L shl toSquare) != 0L ||
             (1L shl toSquare and this.engineBitboards.pieceBitboards[BITBOARD_ENPASSANTSQUARE] != 0L &&
             getBitboardTypeOfPieceOnSquare(move ushr 16 and 63, mover) in intArrayOf(BITBOARD_WP, BITBOARD_BP))
 }
@@ -125,24 +125,15 @@ fun EngineBoard.getFen(): String {
         fen.append(' ')
         fen.append(if (mover == Colour.WHITE) 'w' else 'b')
         fen.append(' ')
-        var noPrivs = true
-        if (castlePrivileges and CASTLEPRIV_WK != 0) {
-            fen.append('K')
-            noPrivs = false
+        val layout = castling960
+        if (layout != null) fen.append(layout.fen(castlePrivileges))
+        else if (castlePrivileges == 0) fen.append('-')
+        else {
+            if (castlePrivileges and CASTLEPRIV_WK != 0) fen.append('K')
+            if (castlePrivileges and CASTLEPRIV_WQ != 0) fen.append('Q')
+            if (castlePrivileges and CASTLEPRIV_BK != 0) fen.append('k')
+            if (castlePrivileges and CASTLEPRIV_BQ != 0) fen.append('q')
         }
-        if (castlePrivileges and CASTLEPRIV_WQ != 0) {
-            fen.append('Q')
-            noPrivs = false
-        }
-        if (castlePrivileges and CASTLEPRIV_BK != 0) {
-            fen.append('k')
-            noPrivs = false
-        }
-        if (castlePrivileges and CASTLEPRIV_BQ != 0) {
-            fen.append('q')
-            noPrivs = false
-        }
-        if (noPrivs) fen.append('-')
         fen.append(' ')
         val bitboard = this.engineBitboards.pieceBitboards[BITBOARD_ENPASSANTSQUARE]
         if (bitboard > 0L) {
@@ -157,7 +148,7 @@ fun EngineBoard.getFen(): String {
         fen.append(' ')
         fen.append(halfMoveCount)
         fen.append(' ')
-        fen.append(numMovesMade / 2 + 1)
+        fen.append(initialFullmove + (numMovesMade + if (initiallyBlack) 1 else 0) / 2)
         return fen.toString()
     }
 
@@ -168,6 +159,12 @@ private fun EngineBoard.anyLegalMoves(moves: IntArray, moveIndex: Int): Boolean 
         moveDoesNotLeaveMoverInCheck(moves[moveIndex]) -> true
         else -> anyLegalMoves(moves, moveIndex+1)
     }
+
+@kotlin.ExperimentalUnsignedTypes
+internal fun EngineBoard.legalRootMoves(): List<Int> {
+    val generated = moveGenerator().generateLegalMoves()
+    return (0 until generated.moveCount).map { generated.moves[it] }.filter { moveDoesNotLeaveMoverInCheck(it) }
+}
 
 @kotlin.ExperimentalUnsignedTypes
 fun EngineBoard.isGameOver() = !anyLegalMoves(moveGenerator().generateLegalMoves().moves, 0)

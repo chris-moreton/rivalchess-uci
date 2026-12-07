@@ -67,12 +67,40 @@ class EngineBoard(board: Board, initialHashMB: Int, network: NnueNetwork?) {
     val blackKingSquareCalculated
         get() = getBitboard(BITBOARD_BK).countTrailingZeroBits()
 
+    internal var castling960: Chess960Castling? = null
+        private set
+    internal var initialFullmove = 1
+        private set
+    internal var initiallyBlack = false
+        private set
+
     init {
         boardHashObject.setHashSizeMB(initialHashMB)
         setBoard(board)
     }
 
+    fun setFen(fen: String, chess960: Boolean) {
+        if (!chess960) {
+            setBoard(Board.fromFen(fen))
+            return
+        }
+        val fields = fen.trim().split(Regex("\\s+")).toMutableList()
+        require(fields.size == 4 || fields.size == 6)
+        val layout = Chess960Castling.parse(fields[0], fields[2])
+        val fullmove = fields.getOrNull(5)?.toInt() ?: 1
+        require(fullmove > 0)
+        fields[2] = "-" // The orthodox model supplies piece placement and en passant.
+        setBoard(Board.fromFen(fields.joinToString(" ")))
+        castling960 = layout
+        castlePrivileges = layout.initialRights
+        initialFullmove = fullmove
+        initiallyBlack = mover == Colour.BLACK
+    }
+
     fun setBoard(board: Board) {
+        castling960 = null
+        initialFullmove = 1
+        initiallyBlack = false
         numMovesMade = 0
         halfMoveCount = board.halfMoveCount
         setEngineBoardVars(board)
@@ -95,7 +123,7 @@ class EngineBoard(board: Board, initialHashMB: Int, network: NnueNetwork?) {
 
     @JvmOverloads
     fun moveGenerator(moves: IntArray = IntArray(MAX_LEGAL_MOVES)) =
-        MoveGenerator(engineBitboards, mover, whiteKingSquareCalculated, blackKingSquareCalculated, castlePrivileges, moves)
+        MoveGenerator(engineBitboards, mover, whiteKingSquareCalculated, blackKingSquareCalculated, castlePrivileges, moves).also { it.castling960 = castling960 }
 
     private fun setEngineBoardVars(board: Board) {
         mover = board.sideToMove
@@ -205,7 +233,8 @@ class EngineBoard(board: Board, initialHashMB: Int, network: NnueNetwork?) {
     }
 
     fun boardHashCode() =
-        if (getBitboard(BITBOARD_ENPASSANTSQUARE) == 0L)
+        if (castling960 != null) boardHashObject.positionKey(this)
+        else if (getBitboard(BITBOARD_ENPASSANTSQUARE) == 0L)
             boardHashObject.trackedHashValue
         else
             boardHashObject.trackedHashValue xor ZobristHashCalculator.enPassantOnValue
