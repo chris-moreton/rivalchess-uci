@@ -25,6 +25,16 @@ class RivalEngineTest {
         assertTrue("depth=${timed.depth}, nodes=${timed.nodes}", timed.depth > 1 && timed.nodes > 256)
     }
 
+    @Test fun theShortestMoveTimesStillSearch() {
+        // A fixed 50 ms reporting margin used to leave 25-50 ms requests a single node at depth 1.
+        engine.clearStrengthLimit()
+        for (millis in listOf(25, 50, 60)) {
+            val r = engine.startSearch(start, listOf("a2a3"), false, millis).await()
+            assertEquals(Status.MOVE, r.status)
+            assertTrue("$millis ms: depth=${r.depth}, nodes=${r.nodes}", r.depth > 1 && r.nodes > 100)
+        }
+    }
+
     @Test fun stopIsBoundToOneRequestAndDoesNotLeakIntoTheNext() {
         repeat(8) {
             val old = engine.startSearch(start, emptyList(), false, 30_000)

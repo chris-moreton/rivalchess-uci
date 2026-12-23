@@ -84,6 +84,27 @@ class PolyglotBookTest {
         }
     }
 
+    @Test fun everyBundledEntryIsALegalMoveReachableFromTheStart() {
+        val b = PolyglotBook.loadDefault()
+        val engine = com.netsensia.rivalchess.api.RivalEngine()
+        val seen = HashSet<Long>()
+        val queue = ArrayDeque<String>().apply { add(engine.inspectPosition(com.netsensia.rivalchess.api.RivalEngine.START_FEN, emptyList(), false).fen) }
+        var reached = 0
+        while (queue.isNotEmpty()) {
+            val fen = queue.removeFirst()
+            if (!seen.add(PolyglotPosition.parse(fen).key())) continue
+            val moves = b.movesFor(fen)
+            if (moves.isEmpty()) continue
+            val legal = engine.inspectPosition(fen, emptyList(), false).legalMoves
+            for (m in moves) {
+                assertTrue("${m.move} in $fen", m.move in legal)
+                queue.add(engine.inspectPosition(fen, listOf(m.move), false).fen)
+            }
+            reached += moves.size
+        }
+        assertEquals("entries reachable from the start", b.size, reached)
+    }
+
     @Test fun rejectsDataThatIsNotAPolyglotBook() {
         assertThrows(IllegalArgumentException::class.java) { PolyglotBook.fromBytes(ByteArray(0)) }
         assertThrows(IllegalArgumentException::class.java) { PolyglotBook.fromBytes(ByteArray(17)) }

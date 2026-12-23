@@ -959,7 +959,10 @@ class Search(printStream: PrintStream, board: Board, initialHashMB: Int, val net
         engineBoard.boardHashObject.incVersion()
         searchStartTime = nanoTime()
         searchEndTime = 0
-        searchTargetEndTime = searchStartTime + (millisToThink - Uci.UCI_TIMER_INTERVAL_MILLIS.value).coerceAtLeast(0) * 1_000_000L
+        // Keep a margin for reporting the move, but never more than half the budget, so short move
+        // times (25 to 99 ms) still search. Budgets of 100 ms and over are unchanged.
+        val margin = minOf(Uci.UCI_TIMER_INTERVAL_MILLIS.value, millisToThink / 2)
+        searchTargetEndTime = searchStartTime + (millisToThink - margin).coerceAtLeast(0) * 1_000_000L
         nodes = 0
         setupMateAndKillerMoveTables()
         setupHistoryMoveTable()
