@@ -3,7 +3,7 @@ package com.netsensia.rivalchess.book
 /**
  * The 781 standard Polyglot Zobrist keys ("Random64"), in Polyglot order: 768 piece-square keys,
  * 4 castling keys, 8 en passant file keys and 1 side-to-move key. Checked against the published
- * Polyglot test positions in PolyglotKeyTest.
+ * Polyglot test positions in PolyglotBookTest.keysMatchThePublishedPolyglotTestPositions.
  */
 internal object PolyglotRandom {
     @JvmField val KEYS: LongArray = (
