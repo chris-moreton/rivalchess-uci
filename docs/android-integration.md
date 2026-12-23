@@ -59,4 +59,40 @@ Call `startSearch` off the main thread because FEN validation, history replay an
 
 One engine accepts one search at a time. Finish or stop and await it before changing level, inspecting another position or starting a new game/search. Idle-only methods throw `IllegalStateException` on overlap. A malformed FEN, move, Elo or time argument is rejected; submit a corrected complete line. An interrupted waiter can stop the request explicitly. An unexpected worker failure is delivered as `ExecutionException`. No permanent engine thread remains after a request completes. Drop the engine reference when the retained game controller is disposed.
 
-The facade uses an 8 MiB search hash plus search tables, board history and JVM overhead. SB0688 has 100,544 bytes of bundled weights and is loaded once per class loader. No external net file, network download or subprocess is needed. The app facade bypasses the orthodox opening book. Construct the engine outside the first move's clock and consider inspecting the initial position while the screen loads. The first search also pays JVM/ART class initialization and JIT costs. A full-strength move time (25 ms through one hour) is an engine search budget; loading, queueing, scheduling and delivering the result add wall time. Limited mode uses its node budget and supports an explicit stop. Profile cold start, cancellation and memory on the lowest supported phone before choosing UI timeouts.
+The facade uses an 8 MiB search hash plus search tables, board history and JVM overhead. SB0688 has 100,544 bytes of bundled weights and is loaded once per class loader. No external net file, network download or subprocess is needed. No opening book is bundled or used unless the app supplies one (see Opening book). Construct the engine outside the first move's clock and consider inspecting the initial position while the screen loads. The first search also pays JVM/ART class initialization and JIT costs. A full-strength move time (25 ms through one hour) is an engine search budget; loading, queueing, scheduling and delivering the result add wall time. Limited mode uses its node budget and supports an explicit stop. Profile cold start, cancellation and memory on the lowest supported phone before choosing UI timeouts.
+
+### Opening book
+
+The engine can play from an opening book in the standard Polyglot `.bin` format. The book file is not inside the engine jar: the app ships it as an asset and passes it to the engine. Use the book file you are given for the app.
+
+**Turning it on.** Put the file in the app's `assets` folder, load it once off the main thread, and hand it to the engine:
+
+```java
+import com.netsensia.rivalchess.book.PolyglotBook;
+
+PolyglotBook book = PolyglotBook.load(context.getAssets().open("book.bin")); // reads the whole file and closes the stream
+engine.setOpeningBook(book);  // the book is on from now on
+```
+
+`PolyglotBook.load(File)` and `PolyglotBook.fromBytes(byte[])` also work. Loading throws `IOException` if the stream fails and `IllegalArgumentException` if the data is not a sorted Polyglot book. A loaded book is immutable, so the app can keep one instance (for example in the retained game controller or the `Application`) and give it to every `RivalEngine`.
+
+**Turning it off and on.** For a settings switch, keep the book loaded and switch it:
+
+```java
+engine.setOpeningBookEnabled(false);   // searches every move
+engine.setOpeningBookEnabled(true);    // uses the book again
+boolean usingBook = engine.isOpeningBookActive();  // true when a book is set and enabled
+engine.setOpeningBook(null);           // removes the book entirely
+```
+
+Like the level, these settings are changed only while the engine is idle (they throw `IllegalStateException` during a search) and they stay in force across `newGame()`.
+
+**What happens during play.** When the book is active and the position is an orthodox position in the book, `startSearch` returns a book move at once without searching. The `Result` then has `isBookMove()` true, status `MOVE`, zero nodes, depth and elapsed time, and a null score. Only legal moves are played, so a damaged or mismatched book entry is skipped. When the position is not in the book the engine searches as normal and `isBookMove()` is false. The engine looks the position up afresh on every move, so a game that leaves the book and later transposes back into it gets book moves again.
+
+- **Choosing between book moves.** By default the engine picks at random in proportion to each move's Polyglot weight, so games vary. `engine.setOpeningBookSelection(PolyglotBook.Selection.BEST)` always plays the highest-weighted move instead.
+- **Strength levels.** Full strength (`clearStrengthLimit()`) and levels from Elo 1400 upwards use the book. Levels below 1400 search every move, so beginner levels do not open like a master. The engine applies this itself; no app code is needed. `setOpeningBookMinElo(elo)` changes the threshold (400 uses the book at every level) if you are asked to.
+- **Chess960.** Never uses the book; Polyglot books describe orthodox positions only.
+- **Timing.** A book reply returns at once. If the design asks for a thinking pause before the engine's move appears, add it in the UI.
+- **Listing book moves.** `book.movesFor(fen)` lists the book moves for a FEN with their weights, highest first, for any screen that needs them (an opening explorer or hints, for example). Use `inspectPosition(...).getFen()` for the current FEN.
+
+**Memory.** The whole book is held in memory, about 16 bytes per entry (a 1 MB book file uses about 1 MB of heap, plus a temporary copy of the file while it loads). Prefer a book of a few megabytes at most on phones.
