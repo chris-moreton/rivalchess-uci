@@ -28,6 +28,9 @@ class RivalEngineTest {
     @Test fun theShortestMoveTimesStillSearch() {
         // A fixed 50 ms reporting margin used to leave 25-50 ms requests a single node at depth 1.
         engine.clearStrengthLimit()
+        // Warm the JVM first: a cold JVM on a slow runner reaches too few nodes in 13 ms to tell
+        // a real search from the old one-node result.
+        engine.startSearch(start, listOf("a2a3"), false, 250).await()
         for (millis in listOf(25, 50, 60)) {
             val r = engine.startSearch(start, listOf("a2a3"), false, millis).await()
             assertEquals(Status.MOVE, r.status)
