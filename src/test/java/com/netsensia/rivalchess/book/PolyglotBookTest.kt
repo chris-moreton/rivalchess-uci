@@ -60,6 +60,17 @@ class PolyglotBookTest {
         assertNull(b.choose(fen, PolyglotBook.Selection.BEST, random) { false })
     }
 
+    @Test fun weightsBeyondIntRangeDoNotOverflow() {
+        // 40,000 entries of weight 65,535 total about 2.6 billion, more than Int.MAX_VALUE.
+        val fen = fenAfter(emptyList())
+        val one = promotionEntry(fen, "e2e4").also { it[10] = 0xFF.toByte(); it[11] = 0xFF.toByte() }
+        val data = ByteArray(one.size * 40_000)
+        for (i in 0 until 40_000) System.arraycopy(one, 0, data, i * one.size, one.size)
+        val b = PolyglotBook.fromBytes(data)
+        val random = Random(3)
+        repeat(20) { assertEquals("e2e4", b.choose(fen, PolyglotBook.Selection.WEIGHTED_RANDOM, random) { true }) }
+    }
+
     @Test fun rejectsDataThatIsNotAPolyglotBook() {
         assertThrows(IllegalArgumentException::class.java) { PolyglotBook.fromBytes(ByteArray(0)) }
         assertThrows(IllegalArgumentException::class.java) { PolyglotBook.fromBytes(ByteArray(17)) }

@@ -16,6 +16,11 @@ class RivalEngineBookTest {
     private fun play(moves: List<String>, fen: String = start, chess960: Boolean = false) =
         engine.startSearch(fen, moves, chess960, 100).await()
 
+    private fun assertBook(move: String, r: RivalEngine.Result) {
+        assertTrue("expected a book move, got ${r.move}", r.isBookMove)
+        assertEquals(move, r.move)
+    }
+
     @Test fun noBookUntilOneIsSet() {
         assertFalse(engine.isOpeningBookActive())
         assertFalse(play(emptyList()).isBookMove)
@@ -54,11 +59,11 @@ class RivalEngineBookTest {
         engine.setStrengthElo(RivalEngine.DEFAULT_OPENING_BOOK_MIN_ELO - 1)
         assertFalse(play(emptyList()).isBookMove)
         engine.setStrengthElo(RivalEngine.DEFAULT_OPENING_BOOK_MIN_ELO)
-        assertEquals("d2d4", play(emptyList()).move)
+        assertBook("d2d4", play(emptyList()))
         engine.setStrengthElo(400)
         assertFalse(play(emptyList()).isBookMove)
         engine.setOpeningBookMinElo(400)
-        assertEquals("d2d4", play(emptyList()).move)
+        assertBook("d2d4", play(emptyList()))
         engine.clearStrengthLimit()
         engine.setOpeningBookMinElo(2800)
         assertTrue(play(emptyList()).isBookMove)

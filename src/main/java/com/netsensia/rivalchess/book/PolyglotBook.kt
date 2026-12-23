@@ -66,7 +66,9 @@ class PolyglotBook private constructor(
         val candidates = entriesFor(position).filter { isLegal(it.move) }
         if (candidates.isEmpty()) return null
         if (selection == Selection.BEST) return candidates.first().move
-        var pick = random.nextInt(candidates.sumOf { it.weight })
+        // A Long total cannot overflow: at most 65,535 per entry. Random.nextLong(bound) needs Java 17.
+        val total = candidates.sumOf { it.weight.toLong() }
+        var pick = minOf((random.nextDouble() * total).toLong(), total - 1)
         for (entry in candidates) {
             pick -= entry.weight
             if (pick < 0) return entry.move
