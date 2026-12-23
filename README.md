@@ -27,6 +27,16 @@ Here is a brief example of how to use the command line interface.
     bestmove g1f3
 
 
+### Opening book
+
+`OwnBook` (default true) turns the opening book on or off. By default the engine uses its small built-in book.
+Set `BookFile` to the path of a Polyglot `.bin` book to use that book instead; set it to `<empty>` to go back
+to the built-in book. Neither book is used in Chess960, with `UCI_LimitStrength`, in analysis, pondering,
+infinite or mate searches, with MultiPV above 1, or with `searchmoves`. Apps using `RivalEngine` load a book
+through its own API instead; see [the Android guide](docs/android-integration.md#opening-book).
+The jar also bundles a Polyglot book built from Lichess games (`PolyglotBook.loadDefault()`); how it
+was built is in [tools/book](tools/book/README.md).
+
 ## Tests and releases
 
 Every pull request runs two jobs in GitHub Actions, and both must pass before it can merge:

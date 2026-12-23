@@ -1,4 +1,5 @@
 import com.netsensia.rivalchess.api.RivalEngine;
+import com.netsensia.rivalchess.book.PolyglotBook;
 import com.netsensia.rivalchess.engine.rating.GameResult;
 import com.netsensia.rivalchess.engine.rating.PlayerRating;
 import java.util.ArrayList;
@@ -41,6 +42,17 @@ public final class RivalAppExample {
         RivalEngine.Request cancelled = engine.startSearch(initial, moves, false, 30000);
         cancelled.stop();
         if (cancelled.await().getStatus() != RivalEngine.Status.STOPPED) throw new AssertionError("Expected stop");
+
+        // Opening book: off until set. Full strength and levels from Elo 1400 use it.
+        engine.newGame();
+        engine.setOpeningBook(PolyglotBook.loadDefault());
+        moves.clear();
+        RivalEngine.Result opening = engine.startSearch(initial, moves, false, 250).await();
+        if (!opening.isBookMove()) throw new AssertionError("Expected a book move at full strength");
+        System.out.println("Book move " + opening.getMove() + " from " + PolyglotBook.loadDefault().movesFor(initial));
+        engine.setOpeningBookEnabled(false);
+        if (engine.startSearch(initial, moves, false, 100).await().isBookMove()) throw new AssertionError("Book is off");
+        engine.setOpeningBookEnabled(true);
 
         String frc = "4k3/8/8/8/8/8/8/5K1R w H - 0 1";
         moves.clear();

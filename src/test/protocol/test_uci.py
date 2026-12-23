@@ -95,7 +95,7 @@ def exercise(d, original=False):
     d.send("   ignored\tuci    ")
     ids = d.until("uciok")
     opts = {line[12:].split(" type ")[0]: line for line in ids if line.startswith("option name ")}
-    assert set(opts) == {"Hash", "Clear Hash", "OwnBook", "Ponder", "MultiPV", "UCI_Chess960", "UCI_AnalyseMode",
+    assert set(opts) == {"Hash", "Clear Hash", "OwnBook", "BookFile", "Ponder", "MultiPV", "UCI_Chess960", "UCI_AnalyseMode",
                          "UCI_ShowWDL", "Move Overhead", "UCI_LimitStrength", "UCI_Elo", "UCI_Opponent",
                          "UCI_EngineAbout", "Rival_LimitParams", "Rival_LimitSeed", "Rival_SeamSeed", "Rival_MinMoveMs"}
     d.send("debug on")

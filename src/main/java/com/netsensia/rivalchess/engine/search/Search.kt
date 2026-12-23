@@ -1,5 +1,6 @@
 package com.netsensia.rivalchess.engine.search
 
+import com.netsensia.rivalchess.book.PolyglotBook
 import com.netsensia.rivalchess.config.*
 import com.netsensia.rivalchess.config.Uci
 import com.netsensia.rivalchess.consts.*
@@ -119,6 +120,10 @@ class Search(printStream: PrintStream, board: Board, initialHashMB: Int, val net
         }
 
     var randomSeed: Int = Random().nextInt()
+
+    /** A Polyglot book used instead of the built-in one while [useOpeningBook] is on; null for the built-in book. */
+    @Volatile var polyglotBook: PolyglotBook? = null
+    private val polyglotRandom = Random()
 
     constructor(board: Board) : this(System.out, board)
 
@@ -812,6 +817,16 @@ class Search(printStream: PrintStream, board: Board, initialHashMB: Int, val net
 
     private fun isBookMoveAvailable(): Boolean {
         if (useOpeningBook && engineBoard.castling960 == null && uciRequest?.skipBook != true) {
+            val book = polyglotBook
+            if (book != null) {
+                val legal = engineBoard.legalRootMoves()
+                val byName = legal.associateBy(::getSimpleAlgebraicMoveFromCompactMove)
+                val move = book.choose(getFen(), PolyglotBook.Selection.WEIGHTED_RANDOM, polyglotRandom) { it in byName }
+                    ?: return false
+                currentPath = SearchPath().withPath(byName.getValue(move))
+                setSearchComplete()
+                return true
+            }
             val libraryMove = OpeningLibrary.getMove(randomSeed, getFen())
             if (libraryMove != null) {
                 currentPath = SearchPath().withPath(EngineMove(libraryMove).compact)

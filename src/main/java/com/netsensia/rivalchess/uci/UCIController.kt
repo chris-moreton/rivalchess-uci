@@ -1,5 +1,6 @@
 package com.netsensia.rivalchess.uci
 
+import com.netsensia.rivalchess.book.PolyglotBook
 import com.netsensia.rivalchess.config.*
 import com.netsensia.rivalchess.consts.FEN_START_POS
 import com.netsensia.rivalchess.engine.board.*
@@ -11,6 +12,8 @@ import com.netsensia.rivalchess.model.Board
 import com.netsensia.rivalchess.model.Colour
 import com.netsensia.rivalchess.model.util.BoardUtils.getLegalMoves
 import com.netsensia.rivalchess.util.getSimpleAlgebraicMoveFromCompactMove
+import java.io.File
+import java.io.IOException
 import java.io.PrintStream
 import java.util.Locale
 
@@ -73,7 +76,7 @@ open class UCIController(private val search: Search, private val timeMultiple: I
         out.println("id name Rival (build ${BuildInfo.BUILD.value})")
         out.println("id author Chris Moreton")
         for (option in listOf("Hash type spin default $DEFAULT_HASHTABLE_SIZE_MB min 1 max 256", "Clear Hash type button",
-            "OwnBook type check default true", "Ponder type check default false", "MultiPV type spin default 1 min 1 max 32",
+            "OwnBook type check default true", "BookFile type string default <empty>", "Ponder type check default false", "MultiPV type spin default 1 min 1 max 32",
             "UCI_Chess960 type check default false", "UCI_AnalyseMode type check default false", "UCI_ShowWDL type check default false",
             "UCI_Opponent type string default <empty>", "UCI_EngineAbout type string default Rival Chess by Chris Moreton",
             "Move Overhead type spin default 50 min 0 max 5000", "UCI_LimitStrength type check default false",
@@ -101,6 +104,14 @@ open class UCIController(private val search: Search, private val timeMultiple: I
                 "hash" -> { val mb = spin(1..256); waitForSearchToComplete(); search.setHashSizeMB(mb) }
                 "clear hash" -> { waitForSearchToComplete(); search.clearHash() }
                 "ownbook" -> { val use = bool(); waitForSearchToComplete(); search.useOpeningBook = use }
+                "bookfile" -> {
+                    // A Polyglot .bin file replaces the built-in book; empty or <empty> goes back to it.
+                    val book = if (value.isBlank() || value == "<empty>") null else try {
+                        PolyglotBook.load(File(value))
+                    } catch (_: IOException) { throw IllegalArgumentException() }
+                    waitForSearchToComplete()
+                    search.polyglotBook = book
+                }
                 "uci_chess960" -> {
                     val enable = bool()
                     if (chess960 != enable) {
