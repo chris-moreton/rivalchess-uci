@@ -4,9 +4,14 @@
 Two steps, so the book can be re-tuned without downloading again:
 
   collect: read PGN on stdin and count, for every position in the opening, how often each move was
-           played and how it scored for the side that played it. Writes the counts as gzipped JSON lines.
-      curl -s -r 0-7999999999 https://database.lichess.org/standard/lichess_db_standard_rated_2026-11.pgn.zst \
-        | zstdcat 2>/dev/null | python3 rival_book.py collect counts.jsonl.gz
+           played and how it scored for the side that played it. Writes a gzipped file: one JSON metadata line,
+           then one space-separated "key move wins draws losses" row per position and move
+           (the .jsonl.gz name is kept for compatibility). In bash:
+      set -o pipefail
+      curl -sSf -r 0-11999999999 https://database.lichess.org/standard/lichess_db_standard_rated_2026-11.pgn.zst \
+        | { zstdcat 2> zstd.err; true; } | python3 rival_book.py collect counts.jsonl.gz
+           A byte range cuts the last zstd frame, so zstd.err reporting a "premature end" is expected
+           with -r; any other error there, or a non-zero exit, means the counts are incomplete.
 
   write:   turn the counts into a sorted Polyglot .bin, keeping only well-trodden moves that score
            reasonably, and only positions reachable from the start through kept moves.
@@ -138,13 +143,15 @@ def write(args):
         if not moves:
             continue
         top = max(wt for _, wt in moves)
-        scale = min(1.0, 65535 / top)
+        scale = min(1.0, 65535 / top) if top > 0 else 1.0
         entries[key] = [(m, max(1, round(wt * scale))) for m, wt in moves]
         for m, _ in moves:
             child = board.copy(stack=False)
             child.push(uci(board, m))
             queue.append(child)
 
+    if not entries:
+        sys.exit("no book moves pass these thresholds; %s left unchanged" % args.book)
     with open(args.book, "wb") as out:
         count = 0
         for key in sorted(entries):

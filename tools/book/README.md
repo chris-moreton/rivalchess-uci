@@ -28,10 +28,17 @@ position's games and a score of at least 40% for the side that plays it.
 
 ```sh
 pip install chess==2.0.0
-curl -s -r 0-11999999999 https://database.lichess.org/standard/lichess_db_standard_rated_2026-11.pgn.zst \
-  | zstdcat 2>/dev/null | python3 tools/book/rival_book.py collect counts.jsonl.gz
-python3 tools/book/rival_book.py write counts.jsonl.gz src/main/resources/rival-book.bin
+set -o pipefail
+curl -sSf -r 0-11999999999 https://database.lichess.org/standard/lichess_db_standard_rated_2026-11.pgn.zst \
+  | { zstdcat 2> zstd.err; true; } | python3 tools/book/rival_book.py collect counts.jsonl.gz \
+  && python3 tools/book/rival_book.py write counts.jsonl.gz src/main/resources/rival-book.bin
 ```
+
+`pipefail` stops the build if the download or `collect` fails, so a failed download never replaces the
+book. Because `-r` cuts the file mid-frame, `zstd.err` reporting a "premature end" is expected; any other
+error there means the counts are incomplete. Before committing a rebuilt book, check that `collect`'s
+"games read" matches the table above (36,819,030 for this range). `write` refuses to replace the book if
+no moves pass the thresholds.
 
 `-r` reads only the first part of the month's file; drop it to use the whole month (about 31 GB).
 `collect` takes about an hour for 12 GB, limited by download speed. `write` takes seconds and can be
