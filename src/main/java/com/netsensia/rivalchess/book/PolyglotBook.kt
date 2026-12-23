@@ -88,6 +88,24 @@ class PolyglotBook private constructor(
 
     companion object {
         private const val ENTRY_BYTES = 16
+        private const val BUNDLED_RESOURCE = "/rival-book.bin"
+        @Volatile private var bundled: PolyglotBook? = null
+
+        /**
+         * Rival's own book, bundled in the jar: built from strong players' games in the Lichess database
+         * (CC0), the first 8 moves for each side. Loaded on the first call and shared after that.
+         */
+        @JvmStatic
+        @Throws(IOException::class)
+        fun loadDefault(): PolyglotBook {
+            bundled?.let { return it }
+            synchronized(this) {
+                bundled?.let { return it }
+                val stream = PolyglotBook::class.java.getResourceAsStream(BUNDLED_RESOURCE)
+                    ?: throw IOException("The bundled opening book $BUNDLED_RESOURCE is missing from the jar")
+                return load(stream).also { bundled = it }
+            }
+        }
 
         /**
          * Reads a whole Polyglot book from [input] and closes it. Throws [IOException] if the stream fails and

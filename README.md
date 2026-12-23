@@ -34,6 +34,8 @@ Set `BookFile` to the path of a Polyglot `.bin` book to use that book instead; s
 to the built-in book. Neither book is used in Chess960, with `UCI_LimitStrength`, in analysis, pondering,
 infinite or mate searches, with MultiPV above 1, or with `searchmoves`. Apps using `RivalEngine` load a book
 through its own API instead; see [the Android guide](docs/android-integration.md#opening-book).
+The jar also bundles a Polyglot book built from Lichess games (`PolyglotBook.loadDefault()`); how it
+was built is in [tools/book](tools/book/README.md).
 
 ## Tests and releases
 

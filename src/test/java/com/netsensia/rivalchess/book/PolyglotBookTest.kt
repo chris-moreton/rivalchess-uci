@@ -71,6 +71,19 @@ class PolyglotBookTest {
         repeat(20) { assertEquals("e2e4", b.choose(fen, PolyglotBook.Selection.WEIGHTED_RANDOM, random) { true }) }
     }
 
+    @Test fun bundledBookCoversMainLinesAndIsShared() {
+        val b = PolyglotBook.loadDefault()
+        assertSame(b, PolyglotBook.loadDefault())
+        assertTrue(b.size > 1000)
+        assertEquals(setOf("e2e4", "d2d4"), b.movesFor(fenAfter(emptyList())).take(2).map { it.move }.toSet())
+        for (line in listOf("e2e4", "d2d4", "e2e4 c7c5", "e2e4 e7e5 g1f3 b8c6", "d2d4 g8f6 c2c4")) {
+            val fen = fenAfter(line.split(" "))
+            val legal = com.netsensia.rivalchess.api.RivalEngine().inspectPosition(fen, emptyList(), false).legalMoves
+            val moves = b.movesFor(fen)
+            assertTrue(line, moves.isNotEmpty() && moves.all { it.move in legal })
+        }
+    }
+
     @Test fun rejectsDataThatIsNotAPolyglotBook() {
         assertThrows(IllegalArgumentException::class.java) { PolyglotBook.fromBytes(ByteArray(0)) }
         assertThrows(IllegalArgumentException::class.java) { PolyglotBook.fromBytes(ByteArray(17)) }
